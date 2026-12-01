@@ -210,7 +210,7 @@ const mapTestToAssessmentItem = (t: any): ContentItem => {
     source: 'In-house Assessment',
     usedIn: getCourseLabel(title, 'Not used in any course yet'),
     questionsCount: t.totalQuestions ?? t.questionsCount ?? t.questionCount ?? 0,
-    passMark: t.passingMarks ? `${t.passingMarks}%` : '—',
+    passMark: (t.passingPercentage ?? t.passingMarks) != null ? `${Math.round(Number(t.passingPercentage ?? t.passingMarks))}%` : '—',
     attempts: t.attempts ? String(t.attempts) : 'Unlimited',
     timeLimit: minutes ? `${minutes} min` : '—',
     linkedTo: getCourseLabel(title, 'None'),

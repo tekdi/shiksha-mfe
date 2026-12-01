@@ -18,6 +18,8 @@ export interface TestItem {
   timeFinishedDuration?: number;
   totalMarks?: number;
   passingMarks?: number;
+   /** Task 53: pass mark as % of total marks; graded instead of passingMarks when set */
+  passingPercentage?: number | null;
   attempts?: number;
   image?: string;
   startDate?: string;
@@ -50,6 +52,8 @@ export interface CreateTestPayload {
   timeFinishedDuration?: number;
   totalMarks?: number;
   passingMarks?: number;
+   /** Task 53: pass mark as % of total marks; graded instead of passingMarks when set */
+  passingPercentage?: number | null;
   attempts?: number;
   image?: string;
   startDate?: string;
