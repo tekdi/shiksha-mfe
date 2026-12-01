@@ -1,12 +1,13 @@
 'use client';
 
-import { getProfilePhotoUrl, getDisplayLocation, getLocationLabelKey } from '@learner/utils/swadhaarProfile';
+import { getProfilePhotoUrl, getDisplayLocation, currentLocationLabelKey } from '@learner/utils/swadhaarProfile';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Box, Typography, CircularProgress, Badge, Collapse, Button, useMediaQuery, useTheme, Modal, LinearProgress
 } from '@mui/material';
 import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined';
-import { refreshReviewerFlag, startsOnTeamDashboard } from '@learner/utils/swadhaarReviewer';
+import { canOpenMyLearning, DASHBOARD_PATH } from '@learner/utils/swadhaarReviewer';
+import SwadhaarHomeTabs, { useSwadhaarHomeTabs } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
 import { ensureRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { SwadhaarDesktopHome } from '@learner/components/Swadhaar/Desktop';
 import WorkspacePremiumOutlinedIcon from '@mui/icons-material/WorkspacePremiumOutlined';
@@ -140,23 +141,19 @@ export default function SwadhaarHomePage() {
     if (typeof window !== 'undefined') {
       if (!checkAuth()) {
         window.location.replace('/swadhaar-login');
-      } else {
-        // cfl / arm, and every Reviewer (any organisation role), start on the team dashboard
-        // (Task 77; roles from swadhaarReviewer: roleCode, else the legacy label).
-        if (startsOnTeamDashboard()) {
-          window.location.replace('/cfl/home');
-        }
+      } else if (!canOpenMyLearning()) {
+        // No "My Learning" tab (Reviewer only, or cfl / arm not learning in any group): the Dashboard tab
+        window.location.replace(DASHBOARD_PATH);
       }
     }
   }, [router]);
 
-  // Task 77: group roles change after sign-in, so ask the server again on every visit; a Reviewer
-  // (any organisation role) goes to the team dashboard
+  // Header tabs (My Learning / Dashboard). Group roles change after sign-in, so the server is asked again
+  // on every visit; when My Learning is no longer the user's, they go to the Dashboard.
+  const homeTabs = useSwadhaarHomeTabs();
   useEffect(() => {
-    refreshReviewerFlag().then((reviewer) => {
-      if (startsOnTeamDashboard(reviewer)) window.location.replace('/cfl/home');
-    });
-  }, []);
+    if (homeTabs.checked && !homeTabs.showLearning) window.location.replace(DASHBOARD_PATH);
+  }, [homeTabs.checked, homeTabs.showLearning]);
 
   // ── Language helpers ──
   const handleCourseCardClick = useCallback((navigate: () => void) => {
@@ -205,9 +202,10 @@ export default function SwadhaarHomePage() {
       const tenantId = localStorage.getItem('tenantId') || tenant?.tenantId || '';
       setUserName(storedName);
       // Task 24: the organisation role's display name, stored at sign-in (worked out here for older sessions)
+      // (never a group role such as Learner / Reviewer)
       const role = (await ensureRoleDisplayName()) || localStorage.getItem('userRole') || 'Trainer';
 
-      setDesignation(role.toLowerCase() === 'learner' ? 'Trainer' : role);
+      setDesignation(['learner', 'reviewer'].includes(role.toLowerCase()) ? 'Trainer' : role);
 
       let currentMobile = (localStorage.getItem('mobileNumber') || '').trim();
       let currentFirstName = (localStorage.getItem('firstName') || '').trim();
@@ -518,6 +516,7 @@ export default function SwadhaarHomePage() {
           onBeforeNavigate={handleCourseCardClick}
           selectedLanguage={selectedLanguage}
           onLanguageClick={() => setLanguageModalOpen(true)}
+          homeTabs={homeTabs}
         />
 
         {/* ── Language Preference Modal (desktop) ── */}
@@ -665,6 +664,9 @@ export default function SwadhaarHomePage() {
         </Box>
       </Box>
 
+      {/* My Learning / Dashboard */}
+      <SwadhaarHomeTabs active="learning" tabs={homeTabs} />
+
       <Box sx={{ px: 2, pt: 2, flex: 1 }}>
         {/* Profile Card & Expandable Progress */}
         <Box sx={{ position: 'relative', mb: 3 }}>
@@ -676,7 +678,7 @@ export default function SwadhaarHomePage() {
                 </Typography>
                 <Typography sx={{ fontFamily: "Inter", color: '#FFFFFF', fontSize: 11, fontWeight: 400, mt: 0.5 }}>
                   {t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')}: {designation}
-                  {location ? ` - ${t(getLocationLabelKey(designation))}: ${location}` : ''}
+                  {location ? ` - ${t(currentLocationLabelKey(designation))}: ${location}` : ''}
                 </Typography>
               </Box>
 

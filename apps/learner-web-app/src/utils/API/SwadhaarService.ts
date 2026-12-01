@@ -9,6 +9,7 @@ import {
   SWADHAAR_ORGANISATION_ID,
   SWADHAAR_TENANT_ID,
 } from "./SwadhaarAuthService";
+import { filterToMyLearnerGroupCourses } from "@learner/utils/swadhaarReviewer";
 
 /**
  * Service for Swadhaar specific API calls and data processing.
@@ -254,7 +255,8 @@ export const getSavedCourseLanguage = (): string => {
 export const fetchSwadhaarEnrolledLanguages = async (): Promise<string[]> => {
   const userId = localStorage.getItem('userId');
   if (!userId) return ['English'];
-  const courses = await fetchUserEnrollments(userId);
+  // My Learning: only the courses of the groups the user learns in (not those of groups they review)
+  const courses = await filterToMyLearnerGroupCourses(await fetchUserEnrollments(userId));
   const languages = Array.from(new Set(courses.map(courseLanguageOf)));
   languages.sort((a, b) => (a === 'English' ? -1 : b === 'English' ? 1 : a.localeCompare(b)));
   return languages.length > 0 ? languages : ['English'];
@@ -304,6 +306,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
       let modules: any[] = [];
       let courseTracking: any = null;
       let trackingLoaded = true;
+      let courseTitleFromTracking = '';
       try {
         const response = await axios.get(
           `${SWADHAAR_BASE_URL}/lms-service/v1/courses/${course.courseId}/hierarchy/tracking/${userId}`,
@@ -311,6 +314,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
         );
         modules = response?.data?.result?.modules || [];
         courseTracking = response?.data?.result?.tracking;
+        courseTitleFromTracking = response?.data?.result?.title || '';
       } catch (err) {
         console.warn(`Failed to load tracking of course ${course.courseId} for user ${userId}`, err);
         trackingLoaded = false;
@@ -319,7 +323,9 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
       const started = ['started', 'incomplete', 'submitted', 'completed'].includes(courseTracking?.status);
       return {
         courseId: course.courseId,
-        name: course.title || course.name || 'Course',
+        // The course title from the enrolment, else from the tracking response, so a card never shows a
+        // progress figure without the course it belongs to
+        name: course.title || course.name || course.alias || courseTitleFromTracking || 'Course',
         ordering: course.ordering ?? index,
         progress,
         status: courseTracking?.status === 'completed' ? 'completed' : progressStatus(progress, started),
@@ -415,6 +421,9 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
   if (!userId) return [];
 
   let courses = await fetchUserEnrollments(userId);
+  // The signed-in user's own courses (My Learning): only those of the groups they learn in, not those of
+  // the groups they review. Another user's courses (forUserId, team screens) are shown as enrolled.
+  if (!forUserId) courses = await filterToMyLearnerGroupCourses(courses);
   // Only the courses in the viewer's preferred language (English when none is saved)
   if (languageOverride) {
     const wanted = normalizeLanguageName(languageOverride);

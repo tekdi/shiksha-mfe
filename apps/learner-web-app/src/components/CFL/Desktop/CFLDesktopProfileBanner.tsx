@@ -1,8 +1,7 @@
 'use client';
 
 import React from 'react';
-import { getLocationLabelKey } from '@learner/utils/swadhaarProfile';
-import { isGroupReviewerOnly } from '@learner/utils/swadhaarReviewer';
+import { currentLocationLabelKey } from '@learner/utils/swadhaarProfile';
 import { currentRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { Box, Typography } from '@mui/material';
 import ProfileAvatar from '@learner/components/Profile/ProfileAvatar';
@@ -26,12 +25,11 @@ const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
   userName, location, totalTrainers, completedTrainers, profileImageUrl, onProfileClick, userRole, trainers = [],
 }) => {
   const { t } = useTranslation();
- // A Reviewer (group role) is shown as Reviewer, not by the cfl / arm dashboard designation
-  const designation = isGroupReviewerOnly()
-    ? t('LEARNER_APP.HOME.REVIEWER')
-    : currentRoleDisplayName() || (userRole === 'ARM' ? 'ARM' : t('CFL_DASHBOARD.DISTRICT_INCHARGE'));
-  // The page sends "<designation>: <place>"; only the place is shown here
-  const placeName = location.replace(/^[^:]*:\s*/, '').trim();
+  // The organisation role's display name ("Trainer", "District In-charge"), never a group role (Reviewer)
+  const designation =
+    currentRoleDisplayName() || (userRole === 'ARM' ? 'ARM' : userRole === 'TRAINER' ? 'Trainer' : t('CFL_DASHBOARD.DISTRICT_INCHARGE'));
+  // The user's place from their profile ("State, District, Branch")
+  const placeName = location.trim();
   const getInitials = (name: string) => {
     if (!name) return 'U';
     return name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase();
@@ -71,7 +69,7 @@ const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
         </Typography>
         <Typography sx={{ fontFamily: 'Inter', fontSize: 11, fontWeight: 400, color: 'rgba(255,255,255,0.6)', mt: 0.5 }}>
          {t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')}: {designation}
-          {placeName ? ` - ${t(getLocationLabelKey(userRole))}: ${placeName}` : ''}
+          {placeName ? ` - ${t(currentLocationLabelKey(designation))}: ${placeName}` : ''}
         </Typography>
       </Box>
 

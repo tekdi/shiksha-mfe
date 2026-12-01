@@ -10,7 +10,7 @@ import { profileComplitionCheck, getUserDetails, setLocalStorageFromCustomFields
 import { useTenant } from '@learner/context/TenantContext';
 import { useTranslation } from '@shared-lib';
 import { SwadhaarDesktopLogin } from '@learner/components/Swadhaar/Desktop';
-import { getMyReviewerGroups, REVIEWER_FLAG_KEY } from '@learner/utils/swadhaarReviewer';
+import { getMyGroupRoles, landingPath, storeGroupRoleFlags } from '@learner/utils/swadhaarReviewer';
 import { storeRoleDisplayName } from '@learner/utils/swadhaarRoles';
 
 const SWADHAAR_TENANT_ID = '35529b5d-526f-4da5-bc6e-64f740023d26';
@@ -43,7 +43,7 @@ export default function SwadhaarLoginPage() {
     const token = localStorage.getItem('token');
     const userId = localStorage.getItem('userId');
     if (token && userId) {
-      router.replace('/swadhaar-home');
+      router.replace(landingPath());
     } else {
       setIsCheckingAuth(false);
     }
@@ -150,13 +150,14 @@ console.log("USER data---",userData)
       // Matched on roleCode so renaming a role's label does not lock users out.
       const ALLOWED_ROLE_CODES = ['trainer', 'cfl', 'arm'];
       const roleCode = String(userData?.tenantData?.[0]?.roleCode || '').toLowerCase();
-      // Task 77: a Reviewer in at least one group may sign in whatever their organisation role
-      // (they get the team dashboard). null = could not ask; then only the role decides.
-      const reviewerGroups = await getMyReviewerGroups(token, userData?.tenantData?.[0]?.tenantId);
-      const isReviewer = (reviewerGroups?.length ?? 0) > 0;
-      localStorage.setItem(REVIEWER_FLAG_KEY, String(isReviewer));
+      // Group roles (Learner / Reviewer per group) decide the header tabs (My Learning / Dashboard).
+      // A Reviewer in at least one group may sign in whatever their organisation role (Task 77).
+      // null = could not ask; then only the role decides and the pages ask again.
+      const groupRoles = await getMyGroupRoles(token, userData?.tenantData?.[0]?.tenantId);
+      const isReviewer = (groupRoles?.reviewer.length ?? 0) > 0;
+      storeGroupRoleFlags(groupRoles);
       if (roleCode && !ALLOWED_ROLE_CODES.includes(roleCode) && !isReviewer) {
-        localStorage.removeItem(REVIEWER_FLAG_KEY);
+        storeGroupRoleFlags(null);
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');
         showToastMessage('This account is not allowed to use the learner app.', 'error');
@@ -211,7 +212,8 @@ console.log("USER data---",userData)
       await profileComplitionCheck().catch(() => {});
        localStorage.setItem('academicYearId', SWADHAAR_ACADEMIC_YEAR_ID);
 
-      window.location.href = `${window.location.origin}/swadhaar-home`;
+      // Opens on My Learning when the user has that tab, else on the Dashboard (roleCode is stored above)
+      window.location.href = `${window.location.origin}${landingPath()}`;
     } catch (err: any) {
       console.error('Sign in error:', err);
       const errorMsg = err?.response?.data?.params?.errmsg || t('LEARNER_APP.LOGIN.INVALID_OTP');

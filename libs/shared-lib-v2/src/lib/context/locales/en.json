@@ -304,6 +304,9 @@
     "HOME": {
       "GREETING": "Namaste, {{name}}!",
        "MY_TEAM": "My Team",
+      "MY_LEARNING": "My Learning",
+      "DASHBOARD": "Dashboard",
+      "COURSE": "Course",
       "REVIEWER": "Reviewer",
       "NOT_YET_IN_LANGUAGE": "Not yet available in {{language}}",
       "TITLE": "Home",
