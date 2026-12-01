@@ -13,7 +13,8 @@ const PRIMARY = '#E6873C';
 interface Trainer {
   id: string;
   name: string;
-  progress: number;
+  progress: number | null;
+  progressUnavailable?: boolean;
   currentLevel?: string;
   avatarUrl?: string;
   beginnerProgress?: number;
@@ -138,7 +139,10 @@ const CFLDesktopTrainerTable: React.FC<CFLDesktopTrainerTableProps> = ({ trainer
                   const courseData = trainer.courses?.find((c: any) => c.id === dynamicCourse.id);
                   return (
                     <TableCell key={dynamicCourse.id} align="center" sx={{ border: '1px solid #E0E0E0' }}>
-                      {courseData ? (
+                      {courseData && courseData.completionPercentage === undefined ? (
+                        // Enrolled, but the tracking could not be loaded: no figure is made up
+                        <Typography sx={{ fontSize: 12, color: '#9CA3AF', fontFamily: 'Open Sans' }}>—</Typography>
+                      ) : courseData ? (
                         <ClickablePercent
                           percent={Math.round(courseData.completionPercentage || 0)}
                           trainer={trainer}

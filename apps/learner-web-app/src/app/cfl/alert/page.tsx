@@ -4,10 +4,11 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { joinUserName } from '@learner/utils/userName';
 import { getUserDetails } from '@learner/utils/API/services/ProfileService';
 import { getDisplayLocation } from '@learner/utils/swadhaarProfile';
+import { profileRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { Box, Typography, Card, CardContent, Avatar, Modal } from '@mui/material';
 import CFLHeader from '../../../../../../libs/cfl/components/CFLHeader';
 import AlertForm from '../../../../../../libs/cfl/components/AlertForm';
-import { sendAlert, getDIForCFL, isInMyReviewerScope } from '../../../../../../libs/cfl/services/cflService';
+import { sendAlert, getMyGroupReviewer, isInMyReviewerScope } from '../../../../../../libs/cfl/services/cflService';
 import { isGroupReviewerOnly } from '@learner/utils/swadhaarReviewer';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslation } from '@shared-lib';
@@ -39,7 +40,8 @@ function AlertContent() {
     setGroupReviewer(reviewerOnly);
     if (reviewerOnly) return;
     const fetchDI = async () => {
-      const di = await getDIForCFL();
+      // Task 19: the Reviewer of the user's own group(s), from the server; nobody when none is set
+      const di = await getMyGroupReviewer();
       if (di) {
         setDiName(di.name);
         setDiId(di.id);
@@ -58,7 +60,8 @@ function AlertContent() {
           if (!profile) return;
           const name = joinUserName(profile.firstName, profile.middleName, profile.lastName);
           if (name) setTrainerName(name);
-          const designation = profile.tenantData?.[0]?.roleName || profile.role || '';
+          // Task 24: the organisation role's display name, not its code
+          const designation = profileRoleDisplayName(profile);
           setTrainerSub([designation, getDisplayLocation(profile)].filter(Boolean).join(': '));
         })
         .catch((err) => console.warn('Could not load the learner profile:', err));
@@ -70,6 +73,13 @@ function AlertContent() {
 
     // Task 76: a Reviewer may only write to a Learner of the groups they review
     if (groupReviewer && (data.actionType !== 'feedback' || !(await isInMyReviewerScope(trainerId)))) {
+      setModalType('error');
+      setModalOpen(true);
+      return;
+    }
+
+    // Nobody to raise it to (no Reviewer set on the user's groups): never send to a guessed person
+    if (data.actionType === 'raiseToDI' && !diId) {
       setModalType('error');
       setModalOpen(true);
       return;

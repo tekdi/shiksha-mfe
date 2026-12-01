@@ -3,6 +3,7 @@
 import React from 'react';
 import { getLocationLabelKey } from '@learner/utils/swadhaarProfile';
 import { isGroupReviewerOnly } from '@learner/utils/swadhaarReviewer';
+import { currentRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { Box, Typography } from '@mui/material';
 import ProfileAvatar from '@learner/components/Profile/ProfileAvatar';
 import { useTranslation } from '@shared-lib';
@@ -28,9 +29,7 @@ const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
  // A Reviewer (group role) is shown as Reviewer, not by the cfl / arm dashboard designation
   const designation = isGroupReviewerOnly()
     ? t('LEARNER_APP.HOME.REVIEWER')
-    : userRole === 'ARM'
-      ? 'ARM'
-      : t('CFL_DASHBOARD.DISTRICT_INCHARGE');
+    : currentRoleDisplayName() || (userRole === 'ARM' ? 'ARM' : t('CFL_DASHBOARD.DISTRICT_INCHARGE'));
   // The page sends "<designation>: <place>"; only the place is shown here
   const placeName = location.replace(/^[^:]*:\s*/, '').trim();
   const getInitials = (name: string) => {

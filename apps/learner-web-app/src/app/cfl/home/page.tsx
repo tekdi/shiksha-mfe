@@ -13,9 +13,9 @@ import CFLDesktopHome from '../../../components/CFL/Desktop/CFLDesktopHome';
 import { useRouter } from 'next/navigation';
 import SwadhaarBottomNav from '../../../components/Swadhaar/SwadhaarBottomNav';
 import SimpleModal from '@learner/components/SimpleModal/SimpleModal';
-import { cohortList } from "@learner/utils/API/services/CohortServices";
 import { getUserDetails } from '@learner/utils/API/services/ProfileService';
 import { getDisplayLocation } from '@learner/utils/swadhaarProfile';
+import { currentRoleDisplayName, ensureRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { useTranslation } from '@shared-lib';
 import { canOpenTeamDashboard, isGroupReviewerOnly, isReviewerSession, refreshReviewerFlag } from '@learner/utils/swadhaarReviewer';
 
@@ -27,13 +27,14 @@ export default function CFLHomePage() {
   const [viewMode, setViewMode] = useState<'trainer' | 'content'>('trainer');
   const [tenantId, setTenantId] = useState('');
   const [username, setUsername] = useState('Priya!'); // Matched Figma "Priya!"
-  const [location, setLocation] = useState('CFL Jharkhand - Torpa');
+  const [location, setLocation] = useState('');
   const [showUpdateProfilePrompt, setShowUpdateProfilePrompt] = useState(false);
   const [desktopEditProfileOpen, setDesktopEditProfileOpen] = useState(false);
   const [userRole, setUserRole] = useState('CFL');
   const [profileImageUrl, setProfileImageUrl] = useState<string | null>(null);
   // Task 76: a Reviewer without a cfl / arm role sees their group team, titled "My Team"
   const [groupReviewer, setGroupReviewer] = useState(false);
+  const [roleDisplayName, setRoleDisplayName] = useState('');
 
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
@@ -50,10 +51,8 @@ export default function CFLHomePage() {
         setShowUpdateProfilePrompt(true);
       }
     }
-    const role = localStorage.getItem('userRole')?.trim().toUpperCase() || '';
-    const prefix = isGroupReviewerOnly()
-      ? t('LEARNER_APP.HOME.REVIEWER')
-      : (role === 'ARM') ? 'ARM' : t('CFL_DASHBOARD.DISTRICT_INCHARGE');
+    // Task 24: the organisation role's display name ("District In-charge"), not its code
+    const prefix = isGroupReviewerOnly() ? t('LEARNER_APP.HOME.REVIEWER') : currentRoleDisplayName();
     // Placeholder until the profile loads; the real location comes from the user's custom fields below
     setLocation(`${prefix}: ${localStorage.getItem('stateName') || ''}`.replace(/:\s*$/, ':'));
 
@@ -75,6 +74,9 @@ export default function CFLHomePage() {
       const rawRole = localStorage.getItem('userRole') || 'CFL';
       const role = rawRole.trim().toUpperCase();
       setUserRole(role);
+      setRoleDisplayName(currentRoleDisplayName());
+      // A session signed in before the display name was stored: work it out (role list) and keep it
+      ensureRoleDisplayName().then((name) => name && setRoleDisplayName(name));
       const userId = localStorage.getItem('userId');
       // Task 77: cfl / arm, or a Reviewer in at least one group (any organisation role)
       if (!canOpenTeamDashboard() && userId !== '7f60190c-16eb-4583-bbef-c5fc7bc484e7') {
@@ -93,59 +95,8 @@ export default function CFLHomePage() {
         setGroupReviewer(isGroupReviewerOnly(reviewer));
         if (reviewer !== wasReviewer) refresh();
       });
-      if (role === "DI" || role === "CFL" || role === "DISTRICT INCHARGE" || role === "ARM") {
-        const fetchCohortData = async () => {
-          try {
-            const userId = localStorage.getItem("userId");
-            const tenantId = localStorage.getItem('tenantId');
-
-            // For ARM: search without type filter so the SCHOOL type cohort is included
-            // For DI / CFL / District Incharge: search for COHORT type
-            const filters: any = { tenantId };
-            if (role === 'CFL' || role === 'DISTRICT INCHARGE' || role === 'DI') {
-              filters.type = 'COHORT';
-              filters.status = ['active'];
-            }
-
-            const cohortResult = await cohortList({
-              limit: 0,
-              offset: 0,
-              filters,
-            });
-
-            let cohortItems: any[] = [];
-            if (Array.isArray(cohortResult)) {
-              cohortItems = cohortResult;
-            } else if (cohortResult && typeof cohortResult === "object") {
-              cohortItems =
-                cohortResult.results?.cohortDetails ||
-                cohortResult.cohortDetails ||
-                cohortResult.data ||
-                [];
-            }
-
-            console.log(`[${role} Home] userId:`, userId, "cohortItems:", cohortItems.length);
-
-            // For DI: match where parentId === userId (DI cohort has parentId = DI userId)
-            // For CFL: match where parentId === userId (CFL cohort has parentId = CFL userId)
-            const matchedCohort = cohortItems.find(
-              (cohort: any) => cohort.parentId === userId
-            );
-            console.log("matchedCohort====", matchedCohort);
-            if (matchedCohort) {
-              const storedCohortId = matchedCohort.cohortId || matchedCohort.id;
-              localStorage.setItem("cohortId", storedCohortId);
-              console.log(`[${role} Home] cohortId saved:`, storedCohortId);
-              refresh();
-            } else {
-              console.warn("No cohort matched userId:", userId, "cohorts returned:", cohortItems.length);
-            }
-          } catch (error) {
-            console.error("Error fetching cohort after CFL login:", error);
-          }
-        };
-        fetchCohortData();
-      }
+      // Task 19: the team comes from the server scope (my-scope) in useCFLTrainers; no cohort is
+      // looked up or kept in localStorage here
 
       refreshProfileData();
     }
@@ -195,7 +146,7 @@ export default function CFLHomePage() {
   return (
     <Box sx={{ pb: 10, bgcolor: '#fbfbfb', minHeight: '100vh' }}>
       <CFLHeader
-        title={groupReviewer ? t('LEARNER_APP.HOME.MY_TEAM') : (userRole === 'ARM') ? 'ARM' : t('CFL_DASHBOARD.DISTRICT_INCHARGE')}
+        title={groupReviewer ? t('LEARNER_APP.HOME.MY_TEAM') : roleDisplayName}
       />
 
       <Box sx={{ p: 2 }}>

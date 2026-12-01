@@ -19,6 +19,7 @@ import { useTranslation } from '@shared-lib';
 import { getUserDetails } from '@learner/utils/API/services/ProfileService';
 import { getDisplayLocation } from '@learner/utils/swadhaarProfile';
 import { joinUserName } from '@learner/utils/userName';
+import { profileRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { isGroupReviewerOnly } from '@learner/utils/swadhaarReviewer';
 import { isInMyReviewerScope } from '../../../../../../../libs/cfl/services/cflService';
 
@@ -62,7 +63,8 @@ export default function TrainerDetailPage() {
             if (!profile) return;
             const name = joinUserName(profile.firstName, profile.middleName, profile.lastName);
             if (name) setTrainerName(name);
-            const designation = profile.tenantData?.[0]?.roleName || profile.role || '';
+            // Task 24: the organisation role's display name, not its code
+            const designation = profileRoleDisplayName(profile);
             const place = getDisplayLocation(profile);
             setCflName([designation, place].filter(Boolean).join(': '));
           })

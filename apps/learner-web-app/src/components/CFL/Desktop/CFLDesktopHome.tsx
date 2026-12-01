@@ -29,7 +29,8 @@ const DARK_NAV = '#1C2B4A';
 interface Trainer {
   id: string;
   name: string;
-  progress: number;
+  progress: number | null;
+  progressUnavailable?: boolean;
   currentLevel?: string;
   beginnerProgress?: number;
   intermediateProgress?: number;
@@ -185,6 +186,8 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
   const detailedTrainers = trainers.map(t => {
     const inProgressCourse = t.courses?.find((c: any) => c.status === 'in-progress');
     const lockedCourse = t.courses?.find((c: any) => c.status === 'locked');
+    // Progress that could not be loaded: "—", not a level worked out from missing data
+    if (t.progressUnavailable) return { ...t, currentLevel: '—' };
     let dynamicCurrentLevel = t.courses && t.courses.length > 0 ? 'Completed All' : '-';
     if (inProgressCourse) {
       dynamicCurrentLevel = inProgressCourse.name;

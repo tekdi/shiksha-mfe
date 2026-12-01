@@ -288,6 +288,8 @@ export interface SwadhaarUserCourseProgress {
   status: SwadhaarProgressStatus;
   completedModules: number;
   totalModules: number;
+  /** False when the course's tracking could not be loaded; `progress` is then not a real figure */
+  trackingLoaded: boolean;
 }
 
 /**
@@ -301,6 +303,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
     enrollments.map(async (course, index) => {
       let modules: any[] = [];
       let courseTracking: any = null;
+      let trackingLoaded = true;
       try {
         const response = await axios.get(
           `${SWADHAAR_BASE_URL}/lms-service/v1/courses/${course.courseId}/hierarchy/tracking/${userId}`,
@@ -310,6 +313,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
         courseTracking = response?.data?.result?.tracking;
       } catch (err) {
         console.warn(`Failed to load tracking of course ${course.courseId} for user ${userId}`, err);
+        trackingLoaded = false;
       }
       const progress = progressFromModules(modules);
       const started = ['started', 'incomplete', 'submitted', 'completed'].includes(courseTracking?.status);
@@ -323,6 +327,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
           (m) => m.tracking?.status === 'completed' || (Number(m.tracking?.progress) || 0) >= SWADHAAR_DONE_PERCENT
         ).length,
         totalModules: modules.length,
+        trackingLoaded,
       };
     })
   );

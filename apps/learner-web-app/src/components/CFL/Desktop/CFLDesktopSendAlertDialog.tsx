@@ -5,7 +5,7 @@ import {
   Box, Typography, Modal, Avatar, Button,
   MenuItem, Select, TextField, FormControl, CircularProgress, Snackbar, Alert
 } from '@mui/material';
-import { getDIForCFL, isInMyReviewerScope } from '../../../../../../libs/cfl/services/cflService';
+import { getMyGroupReviewer, isInMyReviewerScope } from '../../../../../../libs/cfl/services/cflService';
 import { isGroupReviewerOnly } from '@learner/utils/swadhaarReviewer';
 import { useTranslation } from '@shared-lib';
 import { joinUserName } from '@learner/utils/userName';
@@ -53,7 +53,8 @@ const CFLDesktopSendAlertDialog: React.FC<CFLDesktopSendAlertDialogProps> = ({ o
         return;
       }
       const fetchDI = async () => {
-        const di = await getDIForCFL();
+        // Task 19: the Reviewer of the user's own group(s), from the server; nobody when none is set
+        const di = await getMyGroupReviewer();
         if (di) {
           setDiName(di.name);
           setDiId(di.id);
@@ -79,6 +80,10 @@ const CFLDesktopSendAlertDialog: React.FC<CFLDesktopSendAlertDialogProps> = ({ o
       // Task 76: a Reviewer may only write to a Learner of the groups they review
       if (reviewerOnly && !(await isInMyReviewerScope(trainer.id))) {
         throw new Error('This learner is not in your groups');
+      }
+      // Nobody to raise it to (no Reviewer set on the user's groups): never send to a guessed person
+      if (actionType === 'Raise to ARM' && !diId) {
+        throw new Error('No reviewer is set for your group');
       }
       // If Raise to ARM, send notification to the DI's userId; otherwise to the trainer's userId
       const targetUserId = actionType === 'Raise to ARM' ? diId : trainer.id;

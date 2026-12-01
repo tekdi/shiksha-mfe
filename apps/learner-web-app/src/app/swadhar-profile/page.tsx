@@ -19,6 +19,7 @@ import { useTranslation } from "@shared-lib";
 import { getUserDetails, editEditUser, uploadProfilePhoto } from "../../utils/API/services/ProfileService";
 import { updateLanguageInProfile } from "../../utils/API/userService";
 import { getProfileLocation, getProfileRole, getProfilePhotoUrl, getLocationLabelKey } from "../../utils/swadhaarProfile";
+import { profileRoleDisplayName } from "@learner/utils/swadhaarRoles";
 import { showToastMessage } from "../../components/ToastComponent/Toastify";
 import ProfileAvatar from "../../components/Profile/ProfileAvatar";
 import ProfileField from "../../components/Profile/ProfileField";
@@ -395,7 +396,7 @@ const ProfilePage = () => {
               />
             )}
 
-            <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')} value={getDisplayRole(getProfileRole(profileData))} />
+            <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')} value={profileRoleDisplayName(profileData) || getDisplayRole(getProfileRole(profileData))} />
             <ProfileField label={t(getLocationLabelKey(getProfileRole(profileData)))} value={cflLocation} />
             <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_MOBILE')} value={profileData?.mobile || ""} />
             <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_EMAIL')} value={profileData?.email || ""} />
