@@ -1000,6 +1000,8 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 required
                 value={formData.state}
                 placeholder={t('USERS.FORM.SELECT_STATE')}
+                searchable
+                searchPlaceholder={t('FILTERS.SEARCH_STATE')}
                 error={Boolean(errors.state)}
                 helperText={errorText('state')}
                 onChange={(value) => handleChange('state', value)}
@@ -1013,6 +1015,8 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 label={t('USERS.FORM.DISTRICT')}
                 value={formData.district}
                 placeholder={districtPlaceholder}
+                searchable
+                searchPlaceholder={t('FILTERS.SEARCH_DISTRICT')}
                 disabled={!formData.state}
                 error={Boolean(errors.district)}
                 helperText={errorText('district')}

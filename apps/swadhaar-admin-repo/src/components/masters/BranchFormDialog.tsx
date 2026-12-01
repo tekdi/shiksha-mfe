@@ -152,6 +152,8 @@ const BranchFormDialog: React.FC<BranchFormDialogProps> = ({ open, branch, onClo
               value={form.stateValue}
               onChange={(value) => update({ stateValue: value, districtValue: '' })}
               options={toOptions(states)}
+              searchable
+              searchPlaceholder={t('FILTERS.SEARCH_STATE')}
               error={Boolean(errors.stateValue)}
               helperText={errorText('stateValue')}
             />
@@ -163,6 +165,8 @@ const BranchFormDialog: React.FC<BranchFormDialogProps> = ({ open, branch, onClo
               value={form.districtValue}
               onChange={(value) => update({ districtValue: value })}
               options={toOptions(districts)}
+              searchable
+              searchPlaceholder={t('FILTERS.SEARCH_DISTRICT')}
               disabled={!form.stateValue}
               error={Boolean(errors.districtValue)}
               helperText={errorText('districtValue')}

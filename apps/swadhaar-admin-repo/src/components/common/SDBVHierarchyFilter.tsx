@@ -12,6 +12,8 @@ import {
   Autocomplete,
 } from '@mui/material';
 import FilterAltOffIcon from '@mui/icons-material/FilterAltOff';
+import { useTranslation } from 'next-i18next';
+import SearchableSelect, { SearchableSelectOption } from './SearchableSelect';
 import MasterDataService, { LocationOption } from '@/services/MasterDataService';
 
 export interface SDBVFilterValues {
@@ -110,6 +112,12 @@ const SearchableCodeSelect: React.FC<{
   />
 );
 
+/** Location options for SearchableSelect, with the "All ..." item first and kept visible while searching */
+const toSearchableOptions = (allValue: string, allLabel: React.ReactNode, items: LocationOption[]): SearchableSelectOption[] => [
+  { value: allValue, label: allLabel, pinned: true },
+  ...items.map((item) => ({ value: item.value, label: item.label })),
+];
+
 const hasAnyActiveFilter = (values: SDBVFilterValues): boolean => {
   const textFilters = [
     values.state,
@@ -145,6 +153,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
   employeeIdOptions,
   onClear,
 }) => {
+  const { t } = useTranslation();
   const [states, setStates] = useState<LocationOption[]>([]);
   const [districts, setDistricts] = useState<LocationOption[]>([]);
   const [blocks, setBlocks] = useState<LocationOption[]>([]);
@@ -369,40 +378,30 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
             <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
               State
             </Typography>
-            <Select
+            <SearchableSelect
               fullWidth
               size="small"
               value={values.state || 'all'}
               onChange={(e) => handleStateChange(e.target.value)}
+              options={toSearchableOptions('all', 'All states', states)}
+              searchPlaceholder={t('FILTERS.SEARCH_STATE')}
               sx={{ borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' }}
-            >
-              <MenuItem value="all">All states</MenuItem>
-              {states.map((s) => (
-                <MenuItem key={s.value} value={s.value}>
-                  {s.label}
-                </MenuItem>
-              ))}
-            </Select>
+            />
           </Grid>
 
           <Grid item xs={12} sm={6} md={3}>
             <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
               District
             </Typography>
-            <Select
+            <SearchableSelect
               fullWidth
               size="small"
               value={values.district || 'all'}
               onChange={(e) => handleDistrictChange(e.target.value)}
+              options={toSearchableOptions('all', 'All districts', districts)}
+              searchPlaceholder={t('FILTERS.SEARCH_DISTRICT')}
               sx={{ borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' }}
-            >
-              <MenuItem value="all">All districts</MenuItem>
-              {districts.map((d) => (
-                <MenuItem key={d.value} value={d.value}>
-                  {d.label}
-                </MenuItem>
-              ))}
-            </Select>
+            />
           </Grid>
 
           <Grid item xs={12} sm={6} md={3}>
@@ -480,21 +479,14 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
         <Grid item xs={12} sm={6} md={showProgram ? 2.2 : 2.75}>
           <FormControl fullWidth size="small">
             <InputLabel id="state-select-label">State</InputLabel>
-            <Select
+            <SearchableSelect
               labelId="state-select-label"
               value={values.state || ''}
               label="State"
               onChange={(e) => handleStateChange(e.target.value)}
-            >
-              <MenuItem value="">
-                <em>All States</em>
-              </MenuItem>
-              {states.map((s) => (
-                <MenuItem key={s.value} value={s.value}>
-                  {s.label}
-                </MenuItem>
-              ))}
-            </Select>
+              options={toSearchableOptions('', <em>All States</em>, states)}
+              searchPlaceholder={t('FILTERS.SEARCH_STATE')}
+            />
           </FormControl>
         </Grid>
 
@@ -502,21 +494,14 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
         <Grid item xs={12} sm={6} md={showProgram ? 2.2 : 2.75}>
           <FormControl fullWidth size="small" disabled={!values.state || values.state === 'all'}>
             <InputLabel id="district-select-label">District</InputLabel>
-            <Select
+            <SearchableSelect
               labelId="district-select-label"
               value={values.district || ''}
               label="District"
               onChange={(e) => handleDistrictChange(e.target.value)}
-            >
-              <MenuItem value="">
-                <em>All Districts</em>
-              </MenuItem>
-              {districts.map((d) => (
-                <MenuItem key={d.value} value={d.value}>
-                  {d.label}
-                </MenuItem>
-              ))}
-            </Select>
+              options={toSearchableOptions('', <em>All Districts</em>, districts)}
+              searchPlaceholder={t('FILTERS.SEARCH_DISTRICT')}
+            />
           </FormControl>
         </Grid>
 

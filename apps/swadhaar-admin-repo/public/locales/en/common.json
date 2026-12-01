@@ -379,6 +379,14 @@
     "ADMIN_UPDATED_SUCCESSFULLY": "Admin has been successfully updated!"
   },
   "COHORTS": {
+    "MEMBER_PICKER": {
+      "FULL_NAME": "Full Name",
+      "EMPLOYEE_ID": "Employee ID",
+      "STATE": "State",
+      "DISTRICT": "District",
+      "BRANCH": "Branch",
+      "ORGANISATION_NAME": "Organization Name"
+    },
     "SEARCHBAR_PLACEHOLDER": "Search Center..",
     "TITLE": "Groups & Cohorts",
     "SUBTITLE": "Organize learners into branch, regional, or training track cohorts.",
@@ -1866,6 +1874,10 @@
     }
   },
   "FILTERS": {
+    "SEARCH_OPTIONS": "Search...",
+    "SEARCH_STATE": "Search state",
+    "SEARCH_DISTRICT": "Search district",
+    "NO_MATCHES": "No matches found",
     "SEARCH": "Search",
     "STATUS": "Status",
     "ALL_STATUSES": "All Status",

@@ -61,7 +61,7 @@ export const MastersFilterBar: React.FC<MastersFilterBarProps> = ({
 }) => {
   const { t } = useTranslation();
   const toOptions = (items: LocationOption[], allLabel: string) => [
-    { value: ALL, label: allLabel },
+    { value: ALL, label: allLabel, pinned: true },
     ...items.map((item) => ({ value: item.value, label: item.name })),
   ];
 
@@ -93,6 +93,8 @@ export const MastersFilterBar: React.FC<MastersFilterBarProps> = ({
                 value={location.stateValue || ALL}
                 onChange={(value) => location.onStateChange(value === ALL ? '' : value)}
                 options={toOptions(location.states, t('FILTERS.ALL_STATES'))}
+                searchable
+                searchPlaceholder={t('FILTERS.SEARCH_STATE')}
               />
             </Grid>
             <Grid item xs={12} sm={6} md={2.75} data-testid="masters-district-filter">
@@ -103,6 +105,8 @@ export const MastersFilterBar: React.FC<MastersFilterBarProps> = ({
                 value={location.districtValue || ALL}
                 onChange={(value) => location.onDistrictChange(value === ALL ? '' : value)}
                 options={toOptions(location.districts, t('FILTERS.ALL_DISTRICTS'))}
+                searchable
+                searchPlaceholder={t('FILTERS.SEARCH_DISTRICT')}
                 disabled={!location.stateValue}
               />
             </Grid>
