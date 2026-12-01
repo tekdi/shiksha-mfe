@@ -14,7 +14,6 @@ import {
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { getCohortSearch } from '@/services/CohortService';
-import { getTenantRoles, listUsersByRoles } from '@/services/UserService';
 import { apiErrorMessage } from '@/utils/concurrency';
 import { NEUTRAL } from '@/styles/customTheme';
 import CommonButton from './CommonButton';
@@ -175,75 +174,80 @@ export const AddToGroupDialog: React.FC<AddToGroupDialogProps> = ({
   );
 };
 
-export interface ReviewUser {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-}
-
-interface AddReviewUsersDialogProps {
+interface AddAsReviewerDialogProps {
   open: boolean;
-  reviewerName: string;
-  /** Ids already assigned, shown checked and not selectable again */
-  assignedIds: string[];
-  excludeId?: string;
+  userName: string;
+  /** Groups the user already belongs to, with their role in each */
+  currentGroups: UserGroup[];
   onClose: () => void;
-  onAdd: (users: ReviewUser[]) => void;
+  /** Makes the user a Reviewer in these groups (new member, or a Learner whose group role changes) */
+  onConfirm: (groups: UserGroup[]) => Promise<void>;
 }
 
-const toReviewUser = (u: any): ReviewUser => {
-  const name = [u.firstName, u.middleName, u.lastName].filter(Boolean).join(' ').trim();
-  return {
-    id: u.userId || u.id,
-    name: name || u.name || u.username || '-',
-    email: u.email || u.username || '',
-    role: u.role || u.roles?.[0]?.roleName || u.roles?.[0] || '',
-  };
-};
-
-export const AddReviewUsersDialog: React.FC<AddReviewUsersDialogProps> = ({
+/**
+ * Task 18: picks the groups where the user should be a Reviewer. Only the group role changes; the user's own
+ * (organisation) role stays as it is.
+ */
+export const AddAsReviewerDialog: React.FC<AddAsReviewerDialogProps> = ({
   open,
-  reviewerName,
-  assignedIds,
-  excludeId,
+  userName,
+  currentGroups,
   onClose,
-  onAdd,
+  onConfirm,
 }) => {
-  const [users, setUsers] = useState<ReviewUser[]>([]);
+  const [groups, setGroups] = useState<UserGroup[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setSelected([]);
+    setSelectedIds([]);
     setSearch('');
+    setError('');
     setLoading(true);
-    getTenantRoles()
-      // every role, so users of any role can be picked
-      .then((roles) => listUsersByRoles({ limit: 100, offset: 0, filters: {} }, roles.map((r) => r.name)))
-      .then(({ users: rows }) => setUsers(rows.map(toReviewUser).filter((u) => u.id && u.id !== excludeId)))
-      .catch(() => setUsers([]))
+    getCohortSearch({ limit: 200, offset: 0, sort: ['name', 'asc'], filters: { status: ['active', 'draft'] } })
+      .then((res) => {
+        const rows = res?.result?.results?.cohortDetails || [];
+        setGroups(rows.map((g: any) => ({ cohortId: g.cohortId, name: g.name })));
+      })
+      .catch(() => setGroups([]))
       .finally(() => setLoading(false));
-  }, [open, excludeId]);
+  }, [open]);
 
-  const q = search.trim().toLowerCase();
-  const visible = users.filter((u) => !q || `${u.name} ${u.email} ${u.role}`.toLowerCase().includes(q));
+  const membership = useMemo(() => new Map(currentGroups.map((g) => [g.cohortId, g])), [currentGroups]);
+  const visible = groups.filter((g) => g.name?.toLowerCase().includes(search.trim().toLowerCase()));
+  const selected = groups.filter((g) => selectedIds.includes(g.cohortId));
   const toggle = (id: string) =>
-    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+
+  const confirm = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await onConfirm(selected);
+    } catch (e) {
+      setError(apiErrorMessage(e) || 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>Add individual user to review</DialogTitle>
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>Add {userName} as a reviewer</DialogTitle>
       <DialogContent dividers>
+        {error && <Alert severity="error" sx={{ mb: 1.5 }}>{error}</Alert>}
         <Typography sx={{ fontSize: 12.5, color: NEUTRAL.muted, mb: 1.5 }}>
-          Reviewer: <b>{reviewerName}</b>. Pick the users this reviewer should follow.
+          Pick the groups where this user reviews the learners. A member of a group becomes its Reviewer; others
+          join as Reviewer. Their own role does not change.
         </Typography>
         <TextField
           size="small"
           fullWidth
-          placeholder="Search users"
+          placeholder="Search groups"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           sx={{ mb: 1 }}
@@ -251,33 +255,33 @@ export const AddReviewUsersDialog: React.FC<AddReviewUsersDialogProps> = ({
         <Box sx={{ border: `1px solid ${NEUTRAL.border}`, borderRadius: '8px', maxHeight: 300, overflowY: 'auto' }}>
           {loading && <Box sx={{ p: 3, textAlign: 'center' }}><CircularProgress size={22} /></Box>}
           {!loading && visible.length === 0 && (
-            <Typography sx={{ p: 2, fontSize: 13, color: NEUTRAL.muted }}>No users found.</Typography>
+            <Typography sx={{ p: 2, fontSize: 13, color: NEUTRAL.muted }}>No groups found.</Typography>
           )}
-          {visible.map((u) => {
-            const assigned = assignedIds.includes(u.id);
+          {visible.map((g) => {
+            const current = membership.get(g.cohortId);
+            const isReviewer = current?.cohortRoleCode === 'reviewer';
+            let note = '';
+            if (isReviewer) note = 'Already a reviewer';
+            else if (current) note = 'Learner now';
             return (
-              <Box key={u.id} sx={{ ...ROW_SX, opacity: assigned ? 0.6 : 1 }}>
+              <Box key={g.cohortId} sx={{ ...ROW_SX, opacity: isReviewer ? 0.6 : 1 }}>
                 <Checkbox
                   size="small"
-                  checked={assigned || selected.includes(u.id)}
-                  disabled={assigned}
-                  onChange={() => toggle(u.id)}
+                  checked={isReviewer || selectedIds.includes(g.cohortId)}
+                  disabled={isReviewer || busy}
+                  onChange={() => toggle(g.cohortId)}
                 />
-                <Typography sx={{ flex: 1, fontSize: 13 }}>{u.name}</Typography>
-                <Typography sx={{ fontSize: 12, color: NEUTRAL.muted }}>{u.role}</Typography>
+                <Typography sx={{ flex: 1, fontSize: 13 }}>{g.name}</Typography>
+                {note && <Typography sx={{ fontSize: 11, color: NEUTRAL.muted }}>{note}</Typography>}
               </Box>
             );
           })}
         </Box>
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 1.5 }}>
-        <CommonButton variant="secondary" onClick={onClose}>Cancel</CommonButton>
-        <CommonButton
-          variant="primary"
-          disabled={selected.length === 0}
-          onClick={() => onAdd(users.filter((u) => selected.includes(u.id)))}
-        >
-          Add
+        <CommonButton variant="secondary" onClick={onClose} disabled={busy}>Cancel</CommonButton>
+        <CommonButton variant="primary" disabled={selected.length === 0 || busy} onClick={confirm}>
+          {selected.length > 1 ? `Add as reviewer in ${selected.length} groups` : 'Add as reviewer'}
         </CommonButton>
       </DialogActions>
     </Dialog>

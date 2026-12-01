@@ -80,6 +80,8 @@ export const API_ENDPOINTS = {
     `${swadhaarMiddlewareUrl}/user/v1/read/${userId}?fieldvalue=${fieldValue}`,
   userAnonymize: `${baseurl}/user/v1/anonymize`,
   userUpdate: (userId: string) => `${baseurl}/user/v1/update/${userId}`,
+  // Task 30: sends the welcome email again (400 when the user has no email)
+  userResendWelcome: (userId: string) => `${baseurl}/user/v1/resend-welcome/${encodeURIComponent(userId)}`,
   // Org Management and Branch Management (user service src/masters; Admin role only)
   organisationList: `${baseurl}/user/v1/masters/organisation/list`,
   organisationCreate: `${baseurl}/user/v1/masters/organisation/create`,

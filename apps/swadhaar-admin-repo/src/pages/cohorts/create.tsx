@@ -37,7 +37,8 @@ import SDBVHierarchyFilter, { SDBVFilterValues } from '@/components/common/SDBVH
 import CommonTextField from '@/components/common/CommonTextField';
 import CommonSelect from '@/components/common/CommonSelect';
 import { readUserLocation, resolveLocationLabels, UserLocation } from '@/utils/userLocation';
-import { getTenantRoles, listUsersByRoles, roleLabelFor, TenantRole, toRoleOptions } from '@/services/UserService';
+import { getTenantRoles, listUsersPage, roleLabelFor, TenantRole, toRoleOptions } from '@/services/UserService';
+import { listOrganisations } from '@/services/MastersService';
 import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import {
   createCohort,
@@ -95,23 +96,19 @@ const DEFAULT_FILTERS: SDBVFilterValues = {
 
 const DESCRIPTION_MAX_LENGTH = 500;
 
-/** The add-members list opens on all roles; the Role filter can narrow it to one role */
+/** The add-members list opens on all roles; the Organization Role filter can narrow it to one role */
 const ADD_MEMBERS_DEFAULT_FILTERS: SDBVFilterValues = { ...DEFAULT_FILTERS };
 
 const isActiveFilter = (value?: string): value is string => Boolean(value) && value !== 'all';
 
 /** Typed filters (name search, Organization Code, Employee ID) wait this long before the list reloads */
 const TEXT_FILTER_DELAY_MS = 400;
+/** The user list rejects a search shorter than this (searchtext MinLength in the user service) */
+const SEARCH_MIN_LENGTH = 2;
+/** Enough to list every organisation code in the Organization Code filter */
+const ORGANISATION_CODES_MAX = 500;
+const EMPLOYEE_IDS_MAX = 1000;
 type TextFilters = Pick<SDBVFilterValues, 'search' | 'organisationCode' | 'employeeId'>;
-
-/** Adds the new non-empty values to the list, without duplicates, sorted */
-const mergeSorted = (prev: string[], next: string[]): string[] => {
-  const merged = new Set(prev);
-  next.forEach((v) => {
-    if (v && v !== '-') merged.add(v);
-  });
-  return merged.size === prev.length ? prev : Array.from(merged).sort((a, b) => a.localeCompare(b));
-};
 
 const buildUserSearchPayload = (filters: SDBVFilterValues, page: number, rowsPerPage: number) => {
   const filterObj: Record<string, string[]> = {
@@ -127,6 +124,8 @@ const buildUserSearchPayload = (filters: SDBVFilterValues, page: number, rowsPer
   if (organisationCode) filterObj.organisationCode = organisationCode as any;
   const employeeId = filters.employeeId?.trim();
   if (employeeId) filterObj.employeeId = employeeId as any;
+  // One role title; without it the list holds every role of the tenant
+  if (isActiveFilter(filters.role)) filterObj.role = filters.role as any;
 
   const payload: Record<string, any> = {
     limit: rowsPerPage,
@@ -135,7 +134,7 @@ const buildUserSearchPayload = (filters: SDBVFilterValues, page: number, rowsPer
     sort: ['createdAt', 'desc'],
   };
   const search = filters.search?.trim();
-  if (search) {
+  if (search && search.length >= SEARCH_MIN_LENGTH) {
     // searchtext matches part of the name, email, mobile number or Employee ID (user service)
     filterObj.searchtext = search as any;
   }
@@ -226,14 +225,15 @@ const enrollMembers = (cohortId: string, members: SelectedMember[]): Promise<Bul
   );
 
 const HEAD_CELL_SX = {
-  fontSize: '11px',
+  fontSize: '12px',
   fontWeight: 700,
   color: '#6B7280',
-  textTransform: 'uppercase',
-  letterSpacing: '0.5px',
   borderBottom: '1px solid #E5E7EB',
   whiteSpace: 'nowrap',
 } as const;
+
+/** Task 32: select, Full Name, Employee ID and Organization Role only, so the table fits without scrolling sideways */
+const USER_TABLE_COLUMNS = 4;
 
 const getSubmitIcon = (submitting: boolean, isAddMembersMode: boolean) => {
   if (submitting) return <CircularProgress size={16} color="inherit" />;
@@ -273,9 +273,7 @@ export default function CreateCohortPage() {
   // Roles a member can hold as their own role (Task 8b): Admin + organisation roles, never a group role.
   // Titles are what the user list filters on; display names are what the admin sees.
   const [tenantRoles, setTenantRoles] = useState<TenantRole[]>([]);
-  const roleNames = useMemo(() => tenantRoles.map((r) => r.name), [tenantRoles]);
   const roleOptions = useMemo(() => toRoleOptions(tenantRoles), [tenantRoles]);
-  const [rolesLoaded, setRolesLoaded] = useState(false);
   // Group role names (Learner / Reviewer) from the role API
   const groupRoleLabels = useGroupRoleLabels();
 
@@ -352,11 +350,27 @@ export default function CreateCohortPage() {
   // Role filter options: the tenant roles API (value = title, label = display name)
   useEffect(() => {
     getTenantRoles()
-      .then((roles) => {
-        setTenantRoles(roles);
-        setRolesLoaded(true);
+      .then(setTenantRoles)
+      .catch(() => setTenantRoles([]));
+  }, []);
+
+  // Organization Code filter options: every organisation code from Org Management
+  const [orgCodeOptions, setOrgCodeOptions] = useState<string[]>([]);
+  useEffect(() => {
+    listOrganisations({ page: 0, rowsPerPage: ORGANISATION_CODES_MAX, status: 'all' })
+      .then(({ items }) => setOrgCodeOptions(items.map((o) => o.code).sort((a, b) => a.localeCompare(b))))
+      .catch((err) => console.error('Failed to load organisation codes:', err));
+  }, []);
+
+  // Employee ID options: IDs held by users, searched in the dropdown
+  const [employeeIdOptions, setEmployeeIdOptions] = useState<string[]>([]);
+  useEffect(() => {
+    listUsersPage(buildUserSearchPayload({ ...DEFAULT_FILTERS, status: "all" }, 0, EMPLOYEE_IDS_MAX))
+      .then(({ users: rows }) => {
+        const ids = rows.map((u: any) => String(u.employeeId || '').trim()).filter(Boolean);
+        setEmployeeIdOptions(Array.from(new Set(ids)).sort((a, b) => a.localeCompare(b)));
       })
-      .catch(() => setRolesLoaded(true));
+      .catch((err) => console.error('Failed to load employee IDs:', err));
   }, []);
 
   // Fetch users from API
@@ -370,24 +384,18 @@ export default function CreateCohortPage() {
     return () => clearTimeout(timer);
   }, [filters.search, filters.organisationCode, filters.employeeId]);
 
-  const [orgCodeOptions, setOrgCodeOptions] = useState<string[]>([]);
-
+  // Task 32: one page at a time from /user/v1/list, every filter applied on the server
   const fetchUsers = useCallback(async () => {
     setLoadingUsers(true);
     try {
       const payload = buildUserSearchPayload({ ...filters, ...textFilters }, page, rowsPerPage);
-
-      // A chosen role is one list call; "All roles" lists every tenant role
-      const roleTitles = isActiveFilter(filters.role) ? [filters.role] : roleNames;
-      const { users: rawList, total } = await listUsersByRoles(payload, roleTitles);
+      const { users: rawList, total } = await listUsersPage(payload);
 
       setTotalCount(total || rawList.length);
 
       const mapped: UserRow[] = rawList.map(mapUserToRow);
 
       setUsers(mapped);
-      // Dropdown values are collected from the users loaded so far, so they stay available after a filter is picked
-      setOrgCodeOptions((prev) => mergeSorted(prev, mapped.map((r) => r.organisationCode)));
       // Names replace the ids a moment later, so the list itself is not held back
       resolveRowLocations(mapped)
         .then(setUsers)
@@ -400,12 +408,11 @@ export default function CreateCohortPage() {
       setLoadingUsers(false);
     }
     // The typed filters (search, Organization Code, Employee ID) come from textFilters, so filters.search etc. are not deps
-  }, [rowsPerPage, page, filters.status, filters.state, filters.district, filters.block, filters.branch, filters.role, textFilters, roleNames]);
+  }, [rowsPerPage, page, filters.status, filters.state, filters.district, filters.block, filters.branch, filters.role, textFilters]);
 
   useEffect(() => {
-    // Wait for the role titles: "All roles" is built from them
-    if (rolesLoaded) fetchUsers();
-  }, [fetchUsers, rolesLoaded]);
+    fetchUsers();
+  }, [fetchUsers]);
 
   // Selection toggle handler
   const handleToggleUser = (user: UserRow) => {
@@ -571,7 +578,7 @@ export default function CreateCohortPage() {
     if (loadingUsers) {
       return (
         <TableRow>
-          <TableCell colSpan={8} sx={{ textAlign: 'center', py: 6 }}>
+          <TableCell colSpan={USER_TABLE_COLUMNS} sx={{ textAlign: 'center', py: 6 }}>
             <CircularProgress size={28} sx={{ color: 'primary.main', mb: 1 }} />
             <Typography sx={{ fontSize: '13px', color: '#6B7280' }}>
               Loading users directory...
@@ -583,7 +590,7 @@ export default function CreateCohortPage() {
     if (users.length === 0) {
       return (
         <TableRow>
-          <TableCell colSpan={8} sx={{ textAlign: 'center', py: 6 }}>
+          <TableCell colSpan={USER_TABLE_COLUMNS} sx={{ textAlign: 'center', py: 6 }}>
             <Typography sx={{ fontSize: '13.5px', color: '#6B7280' }}>
               No users found matching the filter criteria.
             </Typography>
@@ -623,14 +630,7 @@ export default function CreateCohortPage() {
           </TableCell>
 
           <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography
-              sx={{
-                fontSize: '13px',
-                fontWeight: 600,
-                color: '#111827',
-                whiteSpace: 'nowrap',
-              }}
-            >
+            <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#111827', wordBreak: 'break-word' }}>
               {row.name}
             </Typography>
           </TableCell>
@@ -642,65 +642,11 @@ export default function CreateCohortPage() {
           </TableCell>
 
           <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            {row.organisationCode ? (
-              <Tooltip title={row.organisationName || row.organisationCode} placement="top">
-                <Box sx={{ maxWidth: 160 }}>
-                  <Typography sx={{ fontSize: '12.5px', fontWeight: 600, color: '#374151', whiteSpace: 'nowrap' }}>
-                    {row.organisationCode}
-                  </Typography>
-                  {row.organisationName && (
-                    <Typography sx={{ fontSize: '11.5px', color: '#6B7280', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {row.organisationName}
-                    </Typography>
-                  )}
-                </Box>
-              </Tooltip>
-            ) : (
-              <Typography sx={{ fontSize: '12.5px', color: '#6B7280' }}>-</Typography>
-            )}
-          </TableCell>
-
-          <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography
-              sx={{
-                fontSize: '12.5px',
-                color: '#4B5563',
-                maxWidth: 160,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {row.email}
-            </Typography>
-          </TableCell>
-
-          <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
             <Typography sx={{ fontSize: '12.5px', color: '#6B7280' }}>
               {roleLabelFor(tenantRoles, row.role) || row.role}
             </Typography>
           </TableCell>
 
-          {/* <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography
-              sx={{
-                fontSize: '12px',
-                color: '#6B7280',
-                maxWidth: 150,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {row.stateDistrict}
-            </Typography>
-          </TableCell>
-
-          <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography sx={{ fontSize: '12px', color: '#6B7280', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {row.branch}
-            </Typography>
-          </TableCell> */}
         </TableRow>
       );
     })
@@ -774,11 +720,14 @@ export default function CreateCohortPage() {
               showSearch={true}
               searchPlaceholder="Search by name, mobile, email or Employee ID"
               showRole={true}
+              roleLabel="Organization Role"
               roleOptions={roleOptions}
               showBranch={true}
               showProgram={true}
               showOrganisationCode={true}
               organisationCodeOptions={orgCodeOptions}
+              employeeIdOptions={employeeIdOptions}
+              showEmployeeId={true}
               onClear={() => {
                 setFilters(ADD_MEMBERS_DEFAULT_FILTERS);
                 setPage(0);
@@ -827,68 +776,9 @@ export default function CreateCohortPage() {
                         }}
                       />
                     </TableCell>
-                    <TableCell
-                      sx={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#6B7280',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        borderBottom: '1px solid #E5E7EB',
-                      }}
-                    >
-                      FULL NAME
-                    </TableCell>
-                    <TableCell sx={HEAD_CELL_SX}>EMPLOYEE ID</TableCell>
-                    <TableCell sx={HEAD_CELL_SX}>ORGANIZATION</TableCell>
-                    <TableCell
-                      sx={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#6B7280',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        borderBottom: '1px solid #E5E7EB',
-                      }}
-                    >
-                      LOGIN / EMAIL
-                    </TableCell>
-                    <TableCell
-                      sx={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#6B7280',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        borderBottom: '1px solid #E5E7EB',
-                      }}
-                    >
-                      ORGANIZATION ROLE
-                    </TableCell>
-                    {/* <TableCell
-                      sx={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#6B7280',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        borderBottom: '1px solid #E5E7EB',
-                      }}
-                    >
-                      STATE · DISTRICT
-                    </TableCell>
-                    <TableCell
-                      sx={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#6B7280',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        borderBottom: '1px solid #E5E7EB',
-                      }}
-                    >
-                      BRANCH
-                    </TableCell> */}
+                    <TableCell sx={HEAD_CELL_SX}>Full Name</TableCell>
+                    <TableCell sx={HEAD_CELL_SX}>Employee ID</TableCell>
+                    <TableCell sx={HEAD_CELL_SX}>Organization Role</TableCell>
                   </TableRow>
                 </TableHead>
 

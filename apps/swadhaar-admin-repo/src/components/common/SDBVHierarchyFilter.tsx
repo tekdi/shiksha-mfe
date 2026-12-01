@@ -9,6 +9,7 @@ import {
   Grid,
   TextField,
   Typography,
+  Autocomplete,
 } from '@mui/material';
 import FilterAltOffIcon from '@mui/icons-material/FilterAltOff';
 import MasterDataService, { LocationOption } from '@/services/MasterDataService';
@@ -45,6 +46,8 @@ export interface SDBVHierarchyFilterProps {
   showStatus?: boolean;
   statusOptions?: (string | OptionItem)[];
   showRole?: boolean;
+  /** Label of the role filter (two-row search layout), e.g. "Organization Role" */
+  roleLabel?: string;
   roleOptions?: (string | OptionItem)[];
    showLocation?: boolean;
   /** Shows an Organization Code text filter in the second row (two-row search layout only) */
@@ -73,6 +76,40 @@ const toOptionItems = (options: (string | OptionItem)[], toLabel: (opt: string) 
 const withSelected = (options: string[], selected?: string): string[] =>
   selected && !options.includes(selected) ? [selected, ...options] : options;
 
+
+/** Type-to-search dropdown over a list of codes; typed text not in the list is kept as the filter (freeSolo). */
+const SearchableCodeSelect: React.FC<{
+  options: string[];
+  value?: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  upperCase?: boolean;
+  maxLength: number;
+}> = ({ options, value, onChange, placeholder, upperCase, maxLength }) => (
+  <Autocomplete
+    freeSolo
+    size="small"
+    fullWidth
+    options={options}
+    value={value || null}
+    inputValue={value || ''}
+    onInputChange={(_, text, reason) => {
+      if (reason === 'reset') return;
+      onChange(upperCase ? text.toUpperCase() : text);
+    }}
+    onChange={(_, v) => onChange(typeof v === 'string' ? v : '')}
+    ListboxProps={{ style: { maxHeight: 300 } }}
+    renderInput={(params) => (
+      <TextField
+        {...params}
+        placeholder={placeholder}
+        inputProps={{ ...params.inputProps, maxLength }}
+        sx={{ '& .MuiOutlinedInput-root': { borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' } }}
+      />
+    )}
+  />
+);
+
 const hasAnyActiveFilter = (values: SDBVFilterValues): boolean => {
   const textFilters = [
     values.state,
@@ -99,6 +136,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
   showStatus = false,
   statusOptions = [],
   showRole = false,
+  roleLabel = 'Role',
   roleOptions = [],
   showLocation = true,
   showOrganisationCode = false,
@@ -296,7 +334,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
           {showRole && (
             <Grid item xs={12} sm={6} md={3}>
               <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
-                Role
+                {roleLabel}
               </Typography>
               <Select
                 fullWidth
@@ -394,33 +432,14 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
               <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
                 Organization Code
               </Typography>
-              {organisationCodeOptions ? (
-                <Select
-                  fullWidth
-                  size="small"
-                  value={values.organisationCode || 'all'}
-                  onChange={(e) => onChange({ ...values, organisationCode: e.target.value === 'all' ? '' : e.target.value })}
-                  MenuProps={{ PaperProps: { sx: { maxHeight: 300 } } }}
-                  sx={{ borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' }}
-                >
-                  <MenuItem value="all">All organization codes</MenuItem>
-                  {withSelected(organisationCodeOptions, values.organisationCode).map((c) => (
-                    <MenuItem key={c} value={c}>
-                      {c}
-                    </MenuItem>
-                  ))}
-                </Select>
-              ) : (
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="e.g. SWD01"
-                value={values.organisationCode || ''}
-                onChange={(e) => onChange({ ...values, organisationCode: e.target.value.toUpperCase() })}
-                inputProps={{ maxLength: 30 }}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' } }}
-              />
-              )}
+              {<SearchableCodeSelect
+                options={organisationCodeOptions || []}
+                value={values.organisationCode}
+                onChange={(v) => onChange({ ...values, organisationCode: v })}
+                placeholder="Search or type e.g. SWD01"
+                upperCase={true}
+                maxLength={30}
+              />}
             </Grid>
           )}
 
@@ -429,33 +448,14 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
               <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
                 Employee ID
               </Typography>
-              {employeeIdOptions ? (
-                <Select
-                  fullWidth
-                  size="small"
-                  value={values.employeeId || 'all'}
-                  onChange={(e) => onChange({ ...values, employeeId: e.target.value === 'all' ? '' : e.target.value })}
-                  MenuProps={{ PaperProps: { sx: { maxHeight: 300 } } }}
-                  sx={{ borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' }}
-                >
-                  <MenuItem value="all">All employee IDs</MenuItem>
-                  {withSelected(employeeIdOptions, values.employeeId).map((id) => (
-                    <MenuItem key={id} value={id}>
-                      {id}
-                    </MenuItem>
-                  ))}
-                </Select>
-              ) : (
-              <TextField
-                fullWidth
-                size="small"
-                placeholder="e.g. EMP001"
-                value={values.employeeId || ''}
-                onChange={(e) => onChange({ ...values, employeeId: e.target.value })}
-                inputProps={{ maxLength: 50 }}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '6px', backgroundColor: '#FFFFFF', fontSize: '13px' } }}
-              />
-              )}
+              {<SearchableCodeSelect
+                options={employeeIdOptions || []}
+                value={values.employeeId}
+                onChange={(v) => onChange({ ...values, employeeId: v })}
+                placeholder="Search or type e.g. EMP001"
+                upperCase={false}
+                maxLength={50}
+              />}
             </Grid>
           )}
         </Grid>
