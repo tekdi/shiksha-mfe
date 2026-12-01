@@ -14,10 +14,11 @@ import { useRouter } from 'next/navigation';
 import SwadhaarBottomNav from '../../../components/Swadhaar/SwadhaarBottomNav';
 import SimpleModal from '@learner/components/SimpleModal/SimpleModal';
 import { getUserDetails } from '@learner/utils/API/services/ProfileService';
-import { getDisplayLocation } from '@learner/utils/swadhaarProfile';
+import { currentLocationLabelKey, getDisplayLocation } from '@learner/utils/swadhaarProfile';
 import { currentRoleDisplayName, ensureRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { useTranslation } from '@shared-lib';
-import { canOpenTeamDashboard, isGroupReviewerOnly, isReviewerSession, refreshReviewerFlag } from '@learner/utils/swadhaarReviewer';
+import { canOpenTeamDashboard, MY_LEARNING_PATH } from '@learner/utils/swadhaarReviewer';
+import SwadhaarHomeTabs, { useSwadhaarHomeTabs } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
 
 const PRIMARY = '#E6873C';
 
@@ -32,14 +33,15 @@ export default function CFLHomePage() {
   const [desktopEditProfileOpen, setDesktopEditProfileOpen] = useState(false);
   const [userRole, setUserRole] = useState('CFL');
   const [profileImageUrl, setProfileImageUrl] = useState<string | null>(null);
-  // Task 76: a Reviewer without a cfl / arm role sees their group team, titled "My Team"
-  const [groupReviewer, setGroupReviewer] = useState(false);
+  // The organisation role's display name ("Trainer", "District In-charge"), never a group role (Reviewer)
   const [roleDisplayName, setRoleDisplayName] = useState('');
+  // Header tabs (My Learning / Dashboard); the server is asked again on every visit
+  const homeTabs = useSwadhaarHomeTabs();
 
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
-  const { trainers, loading, error, refresh } = useCFLTrainers(tenantId);
+  const { trainers, loading, error } = useCFLTrainers(tenantId);
 
   const refreshProfileData = useCallback(() => {
     setTenantId(localStorage.getItem('tenantId') || '');
@@ -51,23 +53,22 @@ export default function CFLHomePage() {
         setShowUpdateProfilePrompt(true);
       }
     }
-    // Task 24: the organisation role's display name ("District In-charge"), not its code
-    const prefix = isGroupReviewerOnly() ? t('LEARNER_APP.HOME.REVIEWER') : currentRoleDisplayName();
+    // The place only ("State, District, Branch"); the designation is added where it is shown.
     // Placeholder until the profile loads; the real location comes from the user's custom fields below
-    setLocation(`${prefix}: ${localStorage.getItem('stateName') || ''}`.replace(/:\s*$/, ':'));
+    setLocation(localStorage.getItem('stateName') || '');
 
     const uid = localStorage.getItem('userId');
     if (uid) {
       getUserDetails(uid, true).then(profileResponse => {
         const profileData = profileResponse?.result?.userData;
         const profileLocation = getDisplayLocation(profileData);
-        if (profileLocation) setLocation(`${prefix}: ${profileLocation}`);
+        if (profileLocation) setLocation(profileLocation);
         if (profileData?.name) {
           setProfileImageUrl(profileData.name);
         }
       }).catch(err => console.error('Error fetching profile image:', err));
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -77,30 +78,31 @@ export default function CFLHomePage() {
       setRoleDisplayName(currentRoleDisplayName());
       // A session signed in before the display name was stored: work it out (role list) and keep it
       ensureRoleDisplayName().then((name) => name && setRoleDisplayName(name));
-      const userId = localStorage.getItem('userId');
-      // Task 77: cfl / arm, or a Reviewer in at least one group (any organisation role)
-      if (!canOpenTeamDashboard() && userId !== '7f60190c-16eb-4583-bbef-c5fc7bc484e7') {
-        window.location.href = '/swadhaar-home';
+      // The Dashboard tab: Reviewer in at least one group, or cfl / arm. Others go to My Learning.
+      if (!canOpenTeamDashboard()) {
+        window.location.replace(MY_LEARNING_PATH);
         return;
       }
-      setGroupReviewer(isGroupReviewerOnly());
-      // Group roles change after sign-in: re-check; leave when no longer a Reviewer, and reload
-      // the team when the answer changed (the team list is built from it)
-      const wasReviewer = isReviewerSession();
-      refreshReviewerFlag().then((reviewer) => {
-        if (!canOpenTeamDashboard(reviewer)) {
-          window.location.href = '/swadhaar-home';
-          return;
-        }
-        setGroupReviewer(isGroupReviewerOnly(reviewer));
-        if (reviewer !== wasReviewer) refresh();
-      });
       // Task 19: the team comes from the server scope (my-scope) in useCFLTrainers; no cohort is
       // looked up or kept in localStorage here
 
       refreshProfileData();
     }
   }, []);
+
+  // Group roles change after sign-in: when the server says the Dashboard is no longer the user's, go to My Learning
+  useEffect(() => {
+    if (homeTabs.checked && !homeTabs.showDashboard) window.location.replace(MY_LEARNING_PATH);
+  }, [homeTabs.checked, homeTabs.showDashboard]);
+
+  // "Designation: Trainer - Trainer Location: Maharashtra, Nagpur, Kuhi" (same line as the learner home)
+  const designation = roleDisplayName;
+  const profileLine = [
+    designation ? `${t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')}: ${designation}` : '',
+    location ? `${t(currentLocationLabelKey(designation))}: ${location}` : '',
+  ]
+    .filter(Boolean)
+    .join(' - ');
 
   // A trainer is "completed" when every assigned course reaches the 70% threshold
   // (mirrors the learner view's 70% done gate)
@@ -122,6 +124,7 @@ export default function CFLHomePage() {
           onReload={refreshProfileData}
           externalEditProfileOpen={desktopEditProfileOpen}
           onExternalEditProfileClose={() => setDesktopEditProfileOpen(false)}
+          homeTabs={homeTabs}
         />
         <Modal open={showUpdateProfilePrompt} onClose={() => setShowUpdateProfilePrompt(false)}>
           <Box sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 400, bgcolor: 'background.paper', borderRadius: 4, overflow: 'hidden', boxShadow: 24, outline: 'none' }}>
@@ -145,12 +148,12 @@ export default function CFLHomePage() {
 
   return (
     <Box sx={{ pb: 10, bgcolor: '#fbfbfb', minHeight: '100vh' }}>
-      <CFLHeader
-        title={groupReviewer ? t('LEARNER_APP.HOME.MY_TEAM') : roleDisplayName}
-      />
+      <CFLHeader title={t('LEARNER_APP.HOME.TITLE')} />
+      {/* My Learning / Dashboard */}
+      <SwadhaarHomeTabs active="dashboard" tabs={homeTabs} />
 
       <Box sx={{ p: 2 }}>
-        <ProfileCard username={username} location={location} avatarUrl={profileImageUrl || undefined} />
+        <ProfileCard username={username} location={profileLine} avatarUrl={profileImageUrl || undefined} />
         <StatsCard
           totalTrainers={loading ? 0 : trainers.length}
           completedTrainers={loading ? 0 : completedCount}
@@ -240,4 +243,3 @@ export default function CFLHomePage() {
     </Box>
   );
 }
-

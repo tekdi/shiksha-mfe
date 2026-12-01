@@ -1,14 +1,21 @@
 import { extractCustomFieldValue } from '@learner/utils/API/userService';
 
-// State, block and city, as labelled in the Swadhaar user profile (older profiles use STATE / DISTRICT)
-const LOCATION_FIELDS = [['STATES', 'STATE'], ['BLOCK'], ['CITY', 'DISTRICT']];
+// State, district and branch, in that order ("Maharashtra, Nagpur, Kuhi"). In the Swadhaar user profile the
+// district is the `city` field and the branch the `block` field (older profiles: STATE / DISTRICT, and the old
+// free-text "Other" branch, branch_other).
+const LOCATION_FIELDS = [['STATES', 'STATE'], ['CITY', 'DISTRICT'], ['BLOCK', 'BRANCH', 'BRANCH_OTHER']];
 
-/** Location "State, Block, City" from the user's own custom fields; '' when none is set. */
+/** Location "State, District, Branch" from the user's own custom fields; '' when none is set. */
 export const getProfileLocation = (profileData: any): string => {
   const fields: any[] = Array.isArray(profileData?.customFields) ? profileData.customFields : [];
+  const keyOf = (f: any) => String(f?.label ?? f?.name ?? '').toUpperCase();
   return LOCATION_FIELDS.map((keys) => {
-    const field = fields.find((f: any) => keys.includes(String(f?.label ?? f?.name ?? '').toUpperCase()));
-    return extractCustomFieldValue(field) || '';
+    // The first of the field's names that has a value (an empty branch falls back to the "Other" branch)
+    for (const key of keys) {
+      const value = extractCustomFieldValue(fields.find((f: any) => keyOf(f) === key));
+      if (value) return value;
+    }
+    return '';
   })
     .filter(Boolean)
     .join(', ');
@@ -29,6 +36,10 @@ export const getLocationLabelKey = (role?: string | null): string => {
   if (r === 'CFL' || r === 'DI' || r === 'CFLINCHARGE' || r === 'DISTRICTINCHARGE') return 'LEARNER_APP.PROFILE.FIELD_LOCATION_DI';
   return 'LEARNER_APP.PROFILE.FIELD_LOCATION_TRAINER';
 };
+
+/** Location label key for the signed-in user: from the stored organisation role code, else the given designation */
+export const currentLocationLabelKey = (designation?: string | null): string =>
+  getLocationLabelKey((typeof window !== 'undefined' && localStorage.getItem('roleCode')) || designation);
 
 /** Role of the user in the tenant they log in to (the admin-assigned role), falling back to profile.role */
 export const getProfileRole = (profileData: any): string =>

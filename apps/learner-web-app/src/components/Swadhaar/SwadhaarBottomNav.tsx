@@ -4,6 +4,7 @@ import React from 'react';
 import { Box, Typography } from '@mui/material';
 import { useRouter, usePathname } from 'next/navigation';
 import { useTranslation } from '@shared-lib';
+import { DASHBOARD_PATH, landingPath, MY_LEARNING_PATH } from '@learner/utils/swadhaarReviewer';
 
 // Matching figma icons: Home (house), Learn (book/content), Profile (person)
 const NAV_ITEMS = [
@@ -54,14 +55,12 @@ const SwadhaarBottomNav: React.FC = () => {
   const { t } = useTranslation();
   const [homePath, setHomePath] = React.useState('/swadhaar-home');
 
+  // Home opens where the app opens: My Learning when the user has that tab, else the Dashboard
   React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const role = localStorage.getItem('userRole');
-      if (role === 'CFL' || role === 'cfl' || role === "DI") {
-        setHomePath('/cfl/home');
-      }
-    }
+    if (typeof window !== 'undefined') setHomePath(landingPath());
   }, []);
+  // Both header tabs (My Learning, Dashboard) are "Home"
+  const onHomeTab = pathname === MY_LEARNING_PATH || pathname === DASHBOARD_PATH;
 
   return (
     <Box
@@ -82,7 +81,10 @@ const SwadhaarBottomNav: React.FC = () => {
     >
       {NAV_ITEMS.map((item) => {
         const itemPath = item.path === '/swadhaar-home' ? homePath : item.path;
-        const isActive = pathname === itemPath || pathname?.startsWith(itemPath + '/');
+        const isActive =
+          item.path === '/swadhaar-home'
+            ? onHomeTab
+            : pathname === itemPath || pathname?.startsWith(itemPath + '/');
         return (
           <Box
             key={item.path}

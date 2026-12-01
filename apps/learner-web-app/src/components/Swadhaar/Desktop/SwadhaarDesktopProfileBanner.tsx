@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { getLocationLabelKey } from '@learner/utils/swadhaarProfile';
+import { currentLocationLabelKey } from '@learner/utils/swadhaarProfile';
 import { Box, Typography, LinearProgress } from '@mui/material';
 import LockRoundedIcon from '@mui/icons-material/LockRounded';
 import ProfileAvatar from '@learner/components/Profile/ProfileAvatar';
@@ -118,7 +118,7 @@ const SwadhaarDesktopProfileBanner: React.FC<SwadhaarDesktopProfileBannerProps> 
         </Typography>
         <Typography sx={{ fontFamily: 'Inter', fontSize: 11, fontWeight: 400, color: 'rgba(255,255,255,0.6)', mt: 0.5 }}>
           {t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')}: {designation}
-          {location ? ` - ${t(getLocationLabelKey(designation))}: ${location}` : ''}
+          {location ? ` - ${t(currentLocationLabelKey(designation))}: ${location}` : ''}
         </Typography>
       </Box>
 

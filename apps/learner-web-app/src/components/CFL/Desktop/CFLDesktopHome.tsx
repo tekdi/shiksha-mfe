@@ -14,6 +14,7 @@ import ConfirmationModal from '../../../components/ConfirmationModal/Confirmatio
 import { getAlerts, getUnreadCount, fetchAndSyncAlerts } from '@learner/utils/alertsStore';
 import { getUserDetails } from '@learner/utils/API/services/ProfileService';
 import { useTranslation } from '@shared-lib';
+import type { SwadhaarHomeTabsState } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
 import {
   buildSwadhaarLevels,
   fetchSwadhaarLevelCourses,
@@ -50,9 +51,14 @@ interface CFLDesktopHomeProps {
   onReload?: () => void;
   externalEditProfileOpen?: boolean;
   onExternalEditProfileClose?: () => void;
+  /** My Learning / Dashboard header tabs (from the page) */
+  homeTabs?: SwadhaarHomeTabsState;
 }
 
-const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, error, username, location, userRole, onReload, externalEditProfileOpen = false, onExternalEditProfileClose }) => {
+const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, error, username, location, userRole, onReload, externalEditProfileOpen = false, onExternalEditProfileClose, homeTabs }) => {
+  // The user's own courses have their own tab (My Learning) when they learn in a group; the Dashboard then shows
+  // only the team. Without that tab (cfl / arm or a Reviewer not learning in any group) they stay here as before.
+  const showOwnLearning = !homeTabs?.showLearning;
   const router = useRouter();
   const { t } = useTranslation();
   const [alertsPanelOpen, setAlertsPanelOpen] = useState(false);
@@ -329,6 +335,8 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
         }}
         onEditProfile={() => setInternalEditProfileOpen(true)}
         onLogout={() => setLogoutConfirmOpen(true)}
+        activeTab="dashboard"
+        homeTabs={homeTabs}
       />
 
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden', transition: 'all 0.3s ease' }}>
@@ -362,6 +370,7 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
               )}
             </Box>
 
+            {showOwnLearning && (<>
             <Divider sx={{ mb: 1, borderColor: '#E5E7EB' }} />
 
             {/* Section 2: Learning Progress — CFL's own learning (same as learner desktop) */}
@@ -403,6 +412,7 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
                 </Box>
               )}
             </Box>
+            </>)}
           </Box>
         </Box>
 

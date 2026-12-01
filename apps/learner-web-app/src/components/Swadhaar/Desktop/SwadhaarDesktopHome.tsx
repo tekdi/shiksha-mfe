@@ -15,6 +15,7 @@ import SwadhaarDesktopLevelAccordion from './SwadhaarDesktopLevelAccordion';
 import SwadhaarDesktopAlertsPanel from './SwadhaarDesktopAlertsPanel';
 import SwadhaarDesktopEditProfileModal from './SwadhaarDesktopEditProfileModal';
 import AlertsCarousel from '@learner/components/AlertsCarousel/AlertsCarousel';
+import type { SwadhaarHomeTabsState } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
 
 const PRIMARY = '#E6873C';
 
@@ -50,6 +51,8 @@ interface SwadhaarDesktopHomeProps {
   onBeforeNavigate?: (navigate: () => void) => void;
   selectedLanguage?: string;
   onLanguageClick?: () => void;
+  /** My Learning / Dashboard header tabs (from the page) */
+  homeTabs?: SwadhaarHomeTabsState;
 }
 
 /* ─── Helper: find current lesson ──────────────────────── */
@@ -88,7 +91,7 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
   userName, designation, location, profileImageUrl,
   isLoading, error, onAlertClick, onReload,
   externalEditProfileOpen = false, onExternalEditProfileClose,
-  onBeforeNavigate, selectedLanguage, onLanguageClick,
+  onBeforeNavigate, selectedLanguage, onLanguageClick, homeTabs,
 }) => {
   const router = useRouter();
   const { t } = useTranslation();
@@ -263,6 +266,8 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
         onLogout={() => setLogoutConfirmOpen(true)}
         profileImageUrl={profileImageUrl}
         userName={userName}
+        activeTab="learning"
+        homeTabs={homeTabs}
       />
 
       {/* ── Body: flex row — main content + optional alerts sidebar ── */}

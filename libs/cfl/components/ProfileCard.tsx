@@ -26,9 +26,12 @@ const ProfileCard: React.FC<ProfileCardProps> = ({ username, location, avatarUrl
         <Typography sx={{ fontSize: '15px', fontWeight: 700,fontFamily:'Open Sans', mb: 0.5 }}>
           {hideGreeting ? username : `${t("CFL_DASHBOARD.NAMASTE")}, ${username}`}
         </Typography>
-        <Typography sx={{ fontSize: '11px',fontFamily:'Inter',fontWeight:400, opacity: 0.8 }}>
-          {location.startsWith('CFL') || location.startsWith('District Incharge') || location.startsWith('ARM') ? location : `CFL: ${location}`}
-        </Typography>
+        {/* Shown as the page sends it (designation and place); no role is guessed here */}
+        {location && (
+          <Typography sx={{ fontSize: '11px',fontFamily:'Inter',fontWeight:400, opacity: 0.8 }}>
+            {location}
+          </Typography>
+        )}
       </Box>
       <Avatar 
         src={avatarUrl || '/images/default.png'} 

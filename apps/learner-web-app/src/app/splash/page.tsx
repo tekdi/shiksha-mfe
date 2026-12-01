@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Box, Typography } from '@mui/material';
 import Image from 'next/image';
 import { isTokenValid } from '@learner/utils/authUtils';
+import { landingPath, refreshGroupRoles } from '@learner/utils/swadhaarReviewer';
 import { useTranslation } from '@shared-lib';
 import { useMediaQuery, useTheme } from '@mui/material';
 
@@ -16,13 +17,8 @@ export default function SplashScreen() {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (isTokenValid()) {
-        const role = localStorage.getItem('userRole');
-        // const userId = localStorage.getItem('userId');
-        if (role === 'CFL' || role === 'cfl' || role === "DI") {
-          router.push('/cfl/home');
-        } else {
-          router.push('/swadhaar-home');
-        }
+        // App open: My Learning when the user has that tab, else the Dashboard (group roles asked again)
+        refreshGroupRoles().then((flags) => router.push(landingPath(flags.isLearner, flags.isReviewer)));
       } else {
         router.push('/swadhaar-login');
       }

@@ -4,10 +4,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Box, Typography, Badge, Avatar, Select, MenuItem, FormControl, SelectChangeEvent } from '@mui/material';
 import Image from 'next/image';
 import CircleNotificationsRoundedIcon from '@mui/icons-material/CircleNotificationsRounded';
-import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 
 import { useTranslation } from '@shared-lib';
 import { LANGUAGE_OPTIONS } from '@learner/utils/constants/language';
+import SwadhaarHomeTabs, { SwadhaarHomeTab, SwadhaarHomeTabsState } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
 
 const PRIMARY = '#E6873C';
 const DARK_NAV = '#1C2B4A';
@@ -18,8 +18,9 @@ interface CFLDesktopHeaderProps {
   onAlertsClick?: () => void;
   onEditProfile?: () => void;
   onLogout: () => void;
-  /** Task 77: set for a Reviewer who also has their own learning; links back to the learner home */
-  onMyLearningClick?: () => void;
+  /** Shows the My Learning / Dashboard tabs with this one selected (the shared tab bar of the home screens) */
+  activeTab?: SwadhaarHomeTab;
+  homeTabs?: SwadhaarHomeTabsState;
 }
 
 const CFLDesktopHeader: React.FC<CFLDesktopHeaderProps> = ({
@@ -28,7 +29,8 @@ const CFLDesktopHeader: React.FC<CFLDesktopHeaderProps> = ({
   onAlertsClick,
   onEditProfile,
   onLogout,
-  onMyLearningClick,
+  activeTab,
+  homeTabs,
 }) => {
   const { t, language, setLanguage } = useTranslation();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -105,30 +107,15 @@ const CFLDesktopHeader: React.FC<CFLDesktopHeaderProps> = ({
         </Typography> */}
       </Box>
 
+      {/* My Learning / Dashboard */}
+      {activeTab && (
+        <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignSelf: 'stretch', alignItems: 'flex-end' }}>
+          <SwadhaarHomeTabs active={activeTab} variant="desktop" tabs={homeTabs} />
+        </Box>
+      )}
+
       {/* Right actions */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-        {onMyLearningClick && (
-          <Box
-            id="cfl-header-my-learning-btn"
-            role="button"
-            onClick={onMyLearningClick}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.75,
-              cursor: 'pointer',
-              px: 1.5,
-              py: 0.5,
-              borderRadius: '8px',
-              '&:hover': { bgcolor: 'rgba(28,43,74,0.07)' },
-            }}
-          >
-            <SchoolOutlinedIcon sx={{ fontSize: 22, color: PRIMARY }} />
-            <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 13, fontWeight: 600, color: '#1F2937' }}>
-              {t('LEARNER_APP.HOME.MY_LEARNING')}
-            </Typography>
-          </Box>
-        )}
 
         {/* ── Language ── */}
         <FormControl size="small" sx={{ minWidth: 100 }}>

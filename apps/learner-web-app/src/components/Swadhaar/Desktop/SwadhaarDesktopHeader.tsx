@@ -8,6 +8,7 @@ import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 import ProfileAvatar from '@learner/components/Profile/ProfileAvatar';
 import { useTranslation } from '@shared-lib';
 import { LANGUAGE_OPTIONS } from '@learner/utils/constants/language';
+import SwadhaarHomeTabs, { SwadhaarHomeTab, SwadhaarHomeTabsState } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
 
 const PRIMARY = '#E6873C';
 const DARK_NAV = '#1C2B4A';
@@ -20,6 +21,9 @@ interface SwadhaarDesktopHeaderProps {
   onLogout: () => void;
   profileImageUrl?: string | null;
   userName?: string;
+  /** Shows the My Learning / Dashboard tabs with this one selected (home screens only) */
+  activeTab?: SwadhaarHomeTab;
+  homeTabs?: SwadhaarHomeTabsState;
 }
 
 const SwadhaarDesktopHeader: React.FC<SwadhaarDesktopHeaderProps> = ({
@@ -30,6 +34,8 @@ const SwadhaarDesktopHeader: React.FC<SwadhaarDesktopHeaderProps> = ({
   onLogout,
   profileImageUrl,
   userName,
+  activeTab,
+  homeTabs,
 }) => {
   const { t, language, setLanguage } = useTranslation();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -90,6 +96,13 @@ const SwadhaarDesktopHeader: React.FC<SwadhaarDesktopHeaderProps> = ({
           />
         </Box>
       </Box>
+
+      {/* My Learning / Dashboard */}
+      {activeTab && (
+        <Box sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignSelf: 'stretch', alignItems: 'flex-end' }}>
+          <SwadhaarHomeTabs active={activeTab} variant="desktop" tabs={homeTabs} />
+        </Box>
+      )}
 
       {/* Right actions */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
