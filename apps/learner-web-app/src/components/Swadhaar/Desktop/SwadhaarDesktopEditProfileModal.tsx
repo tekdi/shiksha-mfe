@@ -1,6 +1,7 @@
 'use client';
 
 import { getProfileLocation, getProfileRole, getProfilePhotoUrl, getLocationLabelKey } from '@learner/utils/swadhaarProfile';
+import { profileRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Box, Typography, Button, CircularProgress,
@@ -337,7 +338,7 @@ const SwadhaarDesktopEditProfileModal: React.FC<SwadhaarDesktopEditProfileModalP
                 />
               )}
 
-              <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')} value={getDisplayRole(getProfileRole(profileData))} />
+              <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')} value={profileRoleDisplayName(profileData) || getDisplayRole(getProfileRole(profileData))} />
               <ProfileField label={t(getLocationLabelKey(getProfileRole(profileData)))} value={cflLocation} />
               <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_MOBILE')} value={profileData?.mobile || ''} />
               <ProfileField label={t('LEARNER_APP.PROFILE.FIELD_EMAIL')} value={profileData?.email || ''} />

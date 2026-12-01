@@ -83,6 +83,8 @@ const ContentAccordion: React.FC<{ level: any, trainers: Trainer[], router: any 
           {trainers.filter((trainer) => trainer.courses.some(c => c.id === level.id)).map((trainer) => {
             const courseStatus = trainer.courses.find(c => c.id === level.id);
             const status = courseStatus ? courseStatus.status : 'locked';
+            // undefined = this member's tracking could not be loaded: shown as "—", not as 0%
+            const progressKnown = courseStatus?.completionPercentage !== undefined;
             const progress = Math.round(courseStatus?.completionPercentage ?? 0);
             const itemBorderColor = status === 'completed' ? '#4CAF50' : (status === 'in-progress' ? '#E6873C' : '#999');
 
@@ -135,7 +137,7 @@ const ContentAccordion: React.FC<{ level: any, trainers: Trainer[], router: any 
                           fontWeight: 700
                         }}
                       >
-                        {progress}%
+                        {progressKnown ? `${progress}%` : '—'}
                       </Typography>
                     </>
                   )}
@@ -151,7 +153,7 @@ const ContentAccordion: React.FC<{ level: any, trainers: Trainer[], router: any 
                 }}>
                   <Box>
                     <Typography sx={{ fontWeight: 700, fontSize: '12px', color: '#1A1A1A', fontFamily: 'Inter' }}>{trainer.name}</Typography>
-                    <Typography sx={{ fontSize: '10px', color: '#999', fontFamily: 'Inter', fontWeight: 400 }}>{t("CFL_DASHBOARD.PROGRESS_PERCENT_COMPLETED").replace("{{percent}}", progress.toString())}</Typography>
+                    <Typography sx={{ fontSize: '10px', color: '#999', fontFamily: 'Inter', fontWeight: 400 }}>{progressKnown ? t("CFL_DASHBOARD.PROGRESS_PERCENT_COMPLETED").replace("{{percent}}", progress.toString()) : '—'}</Typography>
                   </Box>
                   <ArrowForward sx={{ color: itemBorderColor }} />
                 </Box>

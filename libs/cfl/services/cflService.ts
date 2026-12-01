@@ -1,5 +1,6 @@
-import { post, get } from '@shared-lib';
+import { post } from '@shared-lib';
 import { joinUserName } from '@learner/utils/userName';
+import { orgRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { Trainer, CourseProgress, AlertFeedback } from '../types';
 import axios from 'axios';
 import {
@@ -27,171 +28,6 @@ const resolveTenantId = (...candidates: (string | undefined)[]) =>
 /** Swadhaar cohorts are created under Swadhaar's academic year. */
 const resolveAcademicYearId = (...candidates: (string | undefined)[]) =>
   candidates.find(Boolean) || SWADHAAR_ACADEMIC_YEAR_ID;
-
-export const getTrainerList = async (tenantId: string): Promise<Trainer[]> => {
-  const apiUrl = `${USER_SERVICE_URL}/list`;
-  const payload = {
-    limit: 50,
-    offset: 0,
-    filters: {
-      role: 'Learner',
-      tenantId: tenantId,
-    },
-  };
-
-  try {
-    const response = await post(apiUrl, payload);
-    const users = response?.data?.result?.userData || [];
-    
-    // Mapping to our Trainer interface
-    // In a real scenario, we'd also fetch progress stats for each trainer
-    const trainers = users.map((u: any) => ({
-      id: u.userId,
-      name: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username,
-      avatarUrl: u.avatar,
-      currentLevel: u.currentLevel || 'Beginner Level',
-      location: `CFL: ${u.state || 'Jharkhand'} - ${u.district || 'Torpa'}`,
-      progress: Math.floor(Math.random() * 101),
-      courses: [
-        { id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 },
-        { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 },
-        { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 },
-      ]
-    }));
-
-    if (trainers.length === 0) {
-      return [
-        { id: '1', name: 'Jaya K', currentLevel: 'Advance Level', location: 'CFL: Jharkhand - Torpa', progress: 100, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-        { id: '2', name: 'Pappu', currentLevel: 'Intermediate Level', location: 'CFL: Jharkhand - Torpa', progress: 100, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-        { id: '3', name: 'Seema', currentLevel: 'Intermediate Level', location: 'CFL: Jharkhand - Torpa', progress: 75, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-        { id: '4', name: 'Sagar', currentLevel: 'Beginner Level', location: 'CFL: Jharkhand - Torpa', progress: 0, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-      ];
-    }
-    return trainers;
-  } catch (error) {
-    console.error('Error fetching trainer list:', error);
-    return [
-      { id: '1', name: 'Jaya K', currentLevel: 'Advance Level', location: 'CFL: Jharkhand - Torpa', progress: 100, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-      { id: '2', name: 'Pappu', currentLevel: 'Intermediate Level', location: 'CFL: Jharkhand - Torpa', progress: 100, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-      { id: '3', name: 'Seema', currentLevel: 'Intermediate Level', location: 'CFL: Jharkhand - Torpa', progress: 75, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-      { id: '4', name: 'Sagar', currentLevel: 'Beginner Level', location: 'CFL: Jharkhand - Torpa', progress: 0, courses: [{ id: '1', name: 'Beginner Level', status: 'completed', completionCount: 4, totalCount: 4 }, { id: '2', name: 'Intermediate Level', status: 'in-progress', completionCount: 1, totalCount: 4 }, { id: '3', name: 'Advance Level', status: 'locked', completionCount: 0, totalCount: 4 }] },
-    ];
-  }
-};
-
-export const cfllearnerlist = async (
-  overrideCohortId?: string,
-  overrideTenantId?: string,
-  overrideToken?: string,
-  overrideAcademicYearId?: string,
-  excludeManagement: boolean = false
-) => {
-  const apiUrl = `${USER_SERVICE_URL}/cohortmember/list`;
-
-  let storageUserId = '';
-  let storageAcademicYearId = '';
-  let storageTenantId = '';
-  let token = '';
-  let storageCohortId = '';
-  let storageUserRole = '';
-
-  if (typeof window !== 'undefined' && window.localStorage) {
-    storageUserId = localStorage.getItem('userId') || '';
-    storageAcademicYearId = localStorage.getItem('academicYearId') || '';
-    storageTenantId = localStorage.getItem('tenantId') || '';
-    token = localStorage.getItem('token') || '';
-    storageCohortId = localStorage.getItem('cohortId') || '';
-    storageUserRole = localStorage.getItem('userRole') || '';
-  }
-
-  let actualCohortId = overrideCohortId;
-
-  const finalAcademicYearId = resolveAcademicYearId(overrideAcademicYearId, storageAcademicYearId);
-  const finalTenantId = resolveTenantId(overrideTenantId, storageTenantId);
-  const finalToken = overrideToken || token;
-
-  if (!actualCohortId && storageUserId) {
-    try {
-      const searchHeaders: Record<string, string> = {
-        'tenantid': finalTenantId,
-        'academicyearid': finalAcademicYearId,
-        'organisationid': SWADHAAR_ORGANISATION_ID,
-        'accept': 'application/json, text/plain, */*',
-        'authorization': finalToken ? `Bearer ${finalToken}` : ''
-      };
-      const searchResp = await get(`${USER_SERVICE_URL}/cohort/mycohorts/${storageUserId}?customField=true&children=true`, searchHeaders);
-      const data = searchResp?.data?.data || searchResp?.data || searchResp;
-      const userCohorts = data?.result || [];
-      if (userCohorts.length > 0) {
-        // Try to find the actual CFL cohort (usually type COHORT, not SCHOOL)
-        let cflCohort = userCohorts.find((c: any) => c.type !== 'SCHOOL');
-        if (!cflCohort) {
-          for (const c of userCohorts) {
-            if (c.childData && c.childData.length > 0) {
-              const childCfl = c.childData.find((child: any) => child.type !== 'SCHOOL');
-              if (childCfl) {
-                cflCohort = childCfl;
-                break;
-              }
-            }
-          }
-        }
-        cflCohort = cflCohort || userCohorts[0];
-        actualCohortId = cflCohort.cohortId || cflCohort.id;
-      }
-    } catch (err) {
-      console.warn('Failed to dynamically resolve CFL cohort ID', err);
-    }
-  }
-
-  const finalCohortId = actualCohortId || storageCohortId || "19388f9f-5aca-4bcd-8576-b3254d0ae942";
-
-  const payload: any = {
-    limit: 0,
-    offset: 0,
-    filters: {
-      // Swadhaar user service validates cohortId as an array of UUIDs
-      cohortId: [finalCohortId],
-      status: ['active'],
-    }
-  };
-
-  // if (finalAcademicYearId) {
-  //   payload.academicYearId = finalAcademicYearId;
-  // }
-
-  const headers: Record<string, string> = {
-    'academicyearid': finalAcademicYearId,
-    'tenantid': finalTenantId,
-    'organisationid': SWADHAAR_ORGANISATION_ID,
-    'accept': 'application/json, text/plain, */*',
-    'accept-language': 'en-GB,en;q=0.9'
-  };
-
-  if (finalToken) {
-    headers['authorization'] = `Bearer ${finalToken}`;
-  }
-
-  try {
-    const response = await post(apiUrl, payload, headers);
-    const data = response?.data?.data || response?.data;
-    let userDetails = data?.result?.userDetails || [];
-
-    if (excludeManagement) {
-      userDetails = userDetails.filter((u: any) => {
-        const isSelf = u.userId === storageUserId;
-        const roleStr = String(u.role || '').toLowerCase();
-        const isManagement = roleStr === 'arm' || roleStr === 'district incharge' || roleStr === 'cfl' || roleStr === 'cfl incharge' || roleStr === 'di';
-        return !isSelf && !isManagement;
-      });
-    }
-
-    return await buildTrainerCards(userDetails, finalToken, finalTenantId, finalAcademicYearId);
-  } catch (error) {
-    console.error('Error fetching CFL learner list:', error);
-    throw error;
-  }
-};
 
 /** Reviewer scope from the user service (Task 17): the groups the caller reviews and their Learners */
 export interface ReviewerScope {
@@ -314,466 +150,153 @@ export const isInMyReviewerScope = async (userId: string): Promise<boolean> => {
   return scope.all || scope.userIds.includes(userId);
 };
 
+/** Runs `fn` over `items` with at most `limit` calls in flight (a team of ~50 must not open hundreds of requests at once) */
+const mapWithConcurrency = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+};
+
+/** Team members loaded at the same time (each one makes 1 enrolment call + 1 tracking call per course + 1 profile read) */
+const TEAM_MEMBER_CONCURRENCY = 5;
+
 /**
  * Team member cards for the CFL dashboard: each member's LMS course progress and profile photo.
- * Shared by the CFL list (cohort members) and the Reviewer list (my-scope).
+ *
+ * Progress (Task 19) is the member's own LMS tracking: the courses they are enrolled in
+ * (enrollments/users-courses?userId=) and each course's module tracking
+ * (courses/:courseId/hierarchy/tracking/:userId) — the same data the trainer detail page and the
+ * trainer's own home show. Overall progress = the average of those courses. When it cannot be loaded
+ * (a call failed) or there is nothing to average (no enrolled course), `progress` is null and the
+ * screens show "—"; a figure is never made up.
  */
 const buildTrainerCards = async (
   userDetails: any[],
   finalToken: string,
   finalTenantId: string,
   finalAcademicYearId: string
-) => {
-    // ── Course progress of each trainer, from the Swadhaar LMS ──
-    // The courses a trainer is enrolled in (enrollments/users-courses?userId=) and their module
-    // tracking (courses/:courseId/hierarchy/tracking/:userId) — the same data the trainer's own
-    // home screen shows.
-    const progressByUser: Record<string, SwadhaarUserCourseProgress[]> = {};
-    await Promise.all(
-      userDetails.map(async (u: any) => {
-        progressByUser[u.userId] = await fetchSwadhaarUserCourseProgress(u.userId).catch((e) => {
-          console.warn(`[CFL] Course progress failed for ${u.userId}`, e);
-          return [];
-        });
-      })
-    );
+): Promise<Trainer[]> => {
+  const profileHeaders = {
+    authorization: finalToken ? `Bearer ${finalToken}` : undefined,
+    tenantid: finalTenantId,
+    academicyearid: finalAcademicYearId,
+    organisationid: SWADHAAR_ORGANISATION_ID,
+  } as any;
 
-    const trainers = userDetails.map((user: any) => {
-      const stateField = user.customField?.find((field: any) => field.label === 'STATE' || field.fieldId === 'state')?.value || 'Jharkhand';
-      const districtField = user.customField?.find((field: any) => field.label === 'DISTRICT' || field.fieldId === 'district')?.value || 'Torpa';
-
-      const courses = (progressByUser[user.userId] || []).map((c) => ({
-        id: c.courseId,
-        name: c.name,
-        ordering: c.ordering,
-        status: c.status,
-        completionPercentage: c.progress,
-        completionCount: c.completedModules,
-        totalCount: c.totalModules,
-      }));
-
-      // Overall progress is the average of the courses the trainer is enrolled in
-      const totalPct = courses.reduce((sum, c) => sum + (c.completionPercentage || 0), 0);
-      const progressPercent = courses.length > 0 ? Math.floor(totalPct / courses.length) : 0;
-
-      // Current level: the course in progress, else the next one to start
-      const currentCourse = courses.find((c) => c.status === 'in-progress') || courses.find((c) => c.status === 'locked');
-      const currentCourseName = currentCourse?.name || (courses.length > 0 ? 'Completed All' : '-');
-
-      return {
-        id: user.userId,
-  name: joinUserName(user.firstName, user.middleName, user.lastName) || user.username,
-        avatarUrl: user.avatar || user.profileImage || null,
-        currentLevel: currentCourseName,
-        location: `CFL: ${stateField} - ${districtField}`,
-        progress: progressPercent,
-        designation: user.role && (String(user.role).toLowerCase() === 'district incharge' || String(user.role).toLowerCase() === 'cfl' || String(user.role).toLowerCase() === 'cfl incharge' || String(user.role).toLowerCase() === 'di') ? 'District Incharge' : 'Trainer/CFL Incharge',
-        courses
-      };
-    });
-
-    // Ensure District Incharge is always at the top of the list
-    trainers.sort((a: any, b: any) => {
-      if (a.designation === 'District Incharge' && b.designation !== 'District Incharge') return -1;
-      if (a.designation !== 'District Incharge' && b.designation === 'District Incharge') return 1;
-      return 0;
-    });
-
-    // ── Step 4: Batch-fetch real profile images from getUserDetails ──
-    // Profile photo URL is stored in userData.name (set by uploadProfilePhoto flow).
-    // We run these in parallel and patch avatarUrl on each trainer.
-    try {
-      const profileUrl = `${USER_SERVICE_URL}/read`;
-      await Promise.all(
-        trainers.map(async (trainer: any) => {
-          try {
-            const profileResp = await axios.get(
-              `${profileUrl}/${trainer.id}?fieldvalue=true`,
-              {
-                headers: {
-                  'authorization': finalToken ? `Bearer ${finalToken}` : undefined,
-                  'tenantid': finalTenantId,
-                  'academicyearid': finalAcademicYearId,
-                  'organisationid': SWADHAAR_ORGANISATION_ID,
-                } as any
-              }
-            );
-            const profileData = profileResp?.data?.result?.userData;
-            // The photo URL is stored in the `name` field by the uploadProfilePhoto flow
-            const photoUrl = profileData?.name || null;
-            // Only set if it looks like a URL (not a name string)
-            if (photoUrl && (photoUrl.startsWith('http') || photoUrl.startsWith('https'))) {
-              trainer.avatarUrl = photoUrl;
-            }
-          } catch {
-            // silently ignore individual profile fetch failures
-          }
+  return mapWithConcurrency(userDetails, TEAM_MEMBER_CONCURRENCY, async (user: any): Promise<Trainer> => {
+    const [courseProgress, photoUrl] = await Promise.all([
+      fetchSwadhaarUserCourseProgress(user.userId).catch((e): SwadhaarUserCourseProgress[] | null => {
+        console.warn(`[CFL] Course progress failed for ${user.userId}`, e);
+        return null;
+      }),
+      // The photo URL is stored in the profile's `name` field by the uploadProfilePhoto flow
+      axios
+        .get(`${USER_SERVICE_URL}/read/${user.userId}?fieldvalue=true`, { headers: profileHeaders })
+        .then((resp) => {
+          const url = resp?.data?.result?.userData?.name;
+          return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
         })
-      );
-    } catch {
-      // silently ignore batch profile fetch failures
-    }
+        .catch(() => null),
+    ]);
 
-    return trainers;
+    const courses = (courseProgress || []).map((c) => ({
+      id: c.courseId,
+      name: c.name,
+      ordering: c.ordering,
+      status: c.status,
+      // undefined = this course's tracking could not be loaded; shown as "—"
+      completionPercentage: c.trackingLoaded ? c.progress : undefined,
+      completionCount: c.completedModules,
+      totalCount: c.totalModules,
+    }));
+
+    const progressUnavailable = courseProgress === null || courses.some((c) => c.completionPercentage === undefined);
+    const progress =
+      !progressUnavailable && courses.length > 0
+        ? Math.floor(courses.reduce((sum, c) => sum + (c.completionPercentage || 0), 0) / courses.length)
+        : null;
+
+    // Current level: the course in progress, else the next one to start
+    const currentCourse = courses.find((c) => c.status === 'in-progress') || courses.find((c) => c.status === 'locked');
+    const currentLevel = progressUnavailable
+      ? '—'
+      : currentCourse?.name || (courses.length > 0 ? 'Completed All' : '-');
+
+    const location = [
+      user.customField?.find((f: any) => f.label === 'STATE' || f.fieldId === 'state')?.value,
+      user.customField?.find((f: any) => f.label === 'DISTRICT' || f.fieldId === 'district')?.value,
+    ]
+      .filter(Boolean)
+      .join(' - ');
+
+    return {
+      id: user.userId,
+      name: joinUserName(user.firstName, user.middleName, user.lastName) || user.username,
+      avatarUrl: photoUrl || user.avatar || user.profileImage || undefined,
+      currentLevel,
+      location,
+      progress,
+      progressUnavailable,
+      // Task 24: the member's organisation role by its display name (cohortmember/list returns the role's name)
+      designation: orgRoleDisplayName(undefined, user.role) || undefined,
+      courses,
+    };
+  });
 };
 
-export const getDICohorts = async () => {
-  const apiUrl = `${USER_SERVICE_URL}/cohort/search`;
-
-  let storageAcademicYearId = '';
-  let storageTenantId = '';
-  let token = '';
-  let storageCohortId = '';
-
-  let storageUserId = '';
-  let storageUserRole = '';
-
-  if (typeof window !== 'undefined' && window.localStorage) {
-    storageAcademicYearId = localStorage.getItem('academicYearId') || '';
-    storageTenantId = localStorage.getItem('tenantId') || '';
-    token = localStorage.getItem('token') || '';
-    storageCohortId = localStorage.getItem('cohortId') || '';
-    storageUserId = localStorage.getItem('userId') || '';
-    storageUserRole = localStorage.getItem('userRole')?.trim().toUpperCase() || '';
-  }
-
-  const finalCohortId = storageCohortId || "19388f9f-5aca-4bcd-8576-b3254d0ae942";
-  const finalAcademicYearId = resolveAcademicYearId(storageAcademicYearId);
-  const finalTenantId = resolveTenantId(storageTenantId);
-
-  // 1. First call: get all cohorts (useful for CFL to find their own details)
-  const initialPayload = {
-    limit: 0,
-    offset: 0,
-    sort: ["createdAt", "desc"],
-    filters: {
-      tenantId: finalTenantId,
-    }
-  };
-
-  const headers: Record<string, string> = {
-    'academicyearid': finalAcademicYearId,
-    'tenantid': finalTenantId,
-    'organisationid': SWADHAAR_ORGANISATION_ID,
-    'accept': 'application/json, text/plain, */*',
-    'accept-language': 'en-GB,en;q=0.9',
-    'content-type': 'application/json'
-  };
-
-  if (token) {
-    headers['authorization'] = `Bearer ${token}`;
-  }
-
-  try {
-    const firstResponse = await post(apiUrl, initialPayload, headers);
-    const data = firstResponse?.data?.data || firstResponse?.data || firstResponse;
-    const allCohorts = data?.result?.results?.cohortDetails || data?.cohortDetails || data?.result?.cohortDetails || [];
-    
-    let cohortDetails: any[] = [];
-    // --- ROLE BASED LOGIC ---
-    if (storageUserRole === 'ARM') {
-      // Find the DI cohort dynamically using the mycohorts API
-     let diCohortIdToUse = finalCohortId;
-      try {
-        const myCohortsResp = await get(`${USER_SERVICE_URL}/cohort/mycohorts/${storageUserId}?customField=true&children=true`, headers);
-        const mcData = myCohortsResp?.data?.data || myCohortsResp?.data || myCohortsResp;
-        const myCohorts = mcData?.result || [];
-        if (myCohorts.length > 0) {
-          diCohortIdToUse = myCohorts[0].cohortId || myCohorts[0].id;
-        }
-      } catch (e) {
-        console.warn("Failed to fetch DI's own cohorts", e);
-      }
-
-      // If DI: Search for all child cohorts that have the DI's cohortId as their parent
-      const secondPayload = {
-        limit: 10,
-        offset: 0,
-        sort: ["createdAt", "desc"],
-        filters: {
-          tenantId: finalTenantId,
-          parentId: [diCohortIdToUse]
-        }
-      };
-      const secondResponse = await post(apiUrl, secondPayload, headers);
-      const secondData = secondResponse?.data?.data || secondResponse?.data || secondResponse;
-      cohortDetails = secondData?.result?.results?.cohortDetails || secondData?.cohortDetails || secondData?.result?.cohortDetails || [];
-    } else {
-      // If CFL: Just find their OWN cohort from the first call and show only that
-      const myCohort = allCohorts.find((c: any) => c.cohortId === finalCohortId);
-      if (myCohort) {
-        cohortDetails = [myCohort];
-      } else {
-        console.warn("CFL Cohort not found in the list.");
-        return [];
-      }
-    }
-
-    const promises = cohortDetails.map(async (cohort: any) => {
-      let trainers: any[] = [];
-      try {
-        trainers = await cfllearnerlist(cohort.cohortId, finalTenantId, token, finalAcademicYearId);
-      } catch (e) {
-        console.warn("Failed to fetch trainers for cohort", cohort.cohortId, e);
-      }
-      
-      const cflInchargeFromList = trainers.find((t: any) => t.designation === 'District Incharge' || t.designation === 'CFL Incharge');
-      
-      if (cflInchargeFromList) {
-        // Use the actual CFL user's data from the member list
-        return [cflInchargeFromList];
-      }
-      
-      // Fallback: create a placeholder CFL entry from cohort metadata
-      const cflIncharge = {
-        id: cohort.cohortId,
-        name: cohort.name || 'CFL Incharge',
-        avatarUrl: null,
-        currentLevel: 'Beginner Level',
-        location: 'District Level',
-        progress: 0, 
-        designation: 'District Incharge',
-        courses: [
-          { id: '1', name: 'Beginner Level', status: 'locked', completionPercentage: 0, completionCount: 0, totalCount: 4 },
-          { id: '2', name: 'Intermediate Level', status: 'locked', completionPercentage: 0, completionCount: 0, totalCount: 4 },
-        ]
-      };
-      return [cflIncharge];
-    });
-
-    const results = await Promise.all(promises);
-    return results.flat();
-  } catch (error) {
-    console.error('Error fetching DI cohorts:', error);
-    throw error;
-  }
+/** A user's active groups with the given group role (GET cohortmember/my-groups?role=, user from the token) */
+const getMyGroupIds = async (role: 'learner' | 'reviewer', headers: Record<string, string>): Promise<string[]> => {
+  const response = await axios.get(`${USER_SERVICE_URL}/cohortmember/my-groups`, { params: { role }, headers });
+  const groups = response?.data?.result?.groups;
+  return Array.isArray(groups) ? groups.map((g: any) => g.cohortId).filter(Boolean) : [];
 };
 
-export const getDIForCFL = async (): Promise<{ id: string, name: string } | null> => {
-  const apiUrl = `${USER_SERVICE_URL}/cohort/search`;
-
-  let storageAcademicYearId = '';
-  let storageTenantId = '';
-  let token = '';
-  let storageCohortId = '';
-
-  if (typeof window !== 'undefined' && window.localStorage) {
-    storageAcademicYearId = localStorage.getItem('academicYearId') || '';
-    storageTenantId = localStorage.getItem('tenantId') || '';
-    token = localStorage.getItem('token') || '';
-    storageCohortId = localStorage.getItem('cohortId') || '';
-  }
-
-  const finalCohortId = storageCohortId || "19388f9f-5aca-4bcd-8576-b3254d0ae942";
-  const finalAcademicYearId = resolveAcademicYearId(storageAcademicYearId);
-  const finalTenantId = resolveTenantId(storageTenantId);
-
+/**
+ * Task 19: the person a team member raises an alert to = the Reviewer of the group(s) where the
+ * signed-in user is a Learner (group roles on cohort membership, set by the admin). Taken from the
+ * server only: my-groups?role=learner, then the active members of those groups with cohortRole=reviewer.
+ * Groups come in name order (my-groups), so with several Reviewers the first group's Reviewer is used.
+ * null when no Reviewer is set; the screens then show nobody rather than a guessed name.
+ */
+export const getMyGroupReviewer = async (): Promise<{ id: string; name: string } | null> => {
+  if (typeof window === 'undefined') return null;
+  const selfId = localStorage.getItem('userId') || '';
+  const token = localStorage.getItem('token') || '';
+  const tenantId = resolveTenantId(localStorage.getItem('tenantId') || undefined);
   const headers: Record<string, string> = {
-    'academicyearid': finalAcademicYearId,
-    'tenantid': finalTenantId,
-    'organisationid': SWADHAAR_ORGANISATION_ID,
-    'accept': 'application/json, text/plain, */*',
-    'accept-language': 'en-GB,en;q=0.9',
-    'content-type': 'application/json'
+    academicyearid: resolveAcademicYearId(localStorage.getItem('academicYearId') || undefined),
+    tenantid: tenantId,
+    organisationid: SWADHAAR_ORGANISATION_ID,
+    accept: 'application/json, text/plain, */*',
+    authorization: `Bearer ${token}`,
   };
-
-  if (token) headers['authorization'] = `Bearer ${token}`;
-
   try {
-    const firstResponse = await post(apiUrl, {
-      limit: 0, offset: 0, filters: { tenantId: finalTenantId }
-    }, headers);
-    
-    // post() returns response.data, and cohortList API returns { result: { results: { cohortDetails: [] } } }
-    const responseData = firstResponse?.data || firstResponse;
-    const allCohorts = 
-      responseData?.result?.results?.cohortDetails || 
-      responseData?.results?.cohortDetails || 
-      responseData?.cohortDetails || [];
-
-    console.log('[getDIForCFL] allCohorts count:', allCohorts.length, 'finalCohortId:', finalCohortId);
-
-    // Build a quick lookup map: cohortId → cohort
-    const cohortMap: Record<string, any> = {};
-    allCohorts.forEach((c: any) => { cohortMap[c.cohortId] = c; });
-
-    // Step 1: Find the CFL's own cohort
-    const myCohort = allCohorts.find((c: any) => c.cohortId === finalCohortId);
-    console.log('[getDIForCFL] myCohort:', myCohort);
-
-    if (!myCohort) {
-      console.warn('[getDIForCFL] CFL cohort not found in allCohorts. Proceeding to fallback.');
-    }
-
-    // Step 2: Walk up the parent chain from CFL cohort to find the DI cohort
-    // The chain is: CFL cohort → intermediate cohort (type SCHOOL) → DI cohort (type SCHOOL with name "DI")
-    // Each cohort's parentId might be another cohortId in the list
-    let diUserId: string | null = null;
-    let diName = 'ARM';
-
-    let foundDiCohortId: string | null = null;
-    
-    if (myCohort) {
-      // Traverse up to 5 levels
-      let currentParentId = myCohort.parentId;
-      for (let i = 0; i < 5 && currentParentId; i++) {
-        // Check if parentId is a cohortId in the map
-        const parentCohort = cohortMap[currentParentId];
-        if (parentCohort) {
-          console.log('[getDIForCFL] Parent cohort:', parentCohort.name || parentCohort.cohortName, parentCohort.type);
-          // If this parent is a DI cohort
-          const pName = parentCohort.name || parentCohort.cohortName || '';
-          if (
-            pName.toLowerCase() === 'arm' ||
-            pName.toLowerCase() === 'di' || 
-            pName.toLowerCase().includes('district') ||
-            (parentCohort.type?.toUpperCase() === 'SCHOOL' && (!parentCohort.parentId || !parentCohort.parentId.includes('-')))
-          ) {
-            foundDiCohortId = parentCohort.cohortId;
-            diUserId = parentCohort.parentId;
-            console.log('[getDIForCFL] Found DI cohort:', pName, '| DI cohortId:', foundDiCohortId, '| initial DI userId:', diUserId);
-            break;
-          }
-          // Go one level up
-          currentParentId = parentCohort.parentId;
-        } else {
-          // parentId is NOT a cohortId — it might be a userId at the top of the chain
-          console.log('[getDIForCFL] parentId', currentParentId, 'not found in cohortMap - may be top-level userId');
-          break;
-        }
-      }
-    }
-
-    // Step 3: If DI userId is empty but we found the DI cohort, fetch its members to find the DI
-    if (foundDiCohortId && (!diUserId || diUserId.length < 10)) {
-      try {
-        console.log(`[getDIForCFL] Fetching members for DI cohort ${foundDiCohortId}...`);
-        const membersResponse = await post(`${USER_SERVICE_URL}/cohortmember/list`, {
-          limit: 0,
-          offset: 0,
-          filters: { cohortId: [foundDiCohortId] }
-        }, headers);
-        
-        const members = membersResponse?.data?.result?.userDetails || [];
-        const diMember = members.find((m: any) => {
-          const r = m.role?.toUpperCase();
-          return r === 'ARM' || r === 'DI' || r === 'DISTRICT INCHARGE';
-        });
-        if (diMember && diMember.userId) {
-          diUserId = diMember.userId;
-          console.log(`[getDIForCFL] Found DI member from cohort: ${diMember.firstName} ${diMember.lastName} | userId: ${diUserId}`);
-        }
-      } catch (err) {
-        console.warn(`[getDIForCFL] Failed to fetch members for DI cohort ${foundDiCohortId}:`, err);
-      }
-    }
-
-    // Step 4: If we found a DI userId, fetch their user profile for name
-    if (diUserId && diUserId.length >= 10) {
-      try {
-        const userUrl = `${USER_SERVICE_URL}/read/${diUserId}?fieldvalue=false`;
-        const userResponse = await get(userUrl, headers);
-        const userData = userResponse?.data || userResponse;
-        const userInfo = userData?.result?.response || userData?.result || userData;
-        const firstName = userInfo?.firstName || userInfo?.first_name || '';
-        const lastName = userInfo?.lastName || userInfo?.last_name || '';
-        const displayName = [firstName, lastName].filter(Boolean).join(' ').trim() || userInfo?.username || 'ARM';
-        console.log('[getDIForCFL] ✅ DI user:', displayName, '| userId:', diUserId);
-        return { id: diUserId, name: displayName };
-      } catch (userErr) {
-        console.warn('[getDIForCFL] user/read failed:', userErr);
-        // Return just the userId with a generic name
-        return { id: diUserId, name: diName };
-      }
-    }
-
-    // Step 5: Fallback — look for any cohort whose name suggests DI role and whose parentId is not a cohortId (so it must be a userId)
-    const allDICohorts = allCohorts.filter((c: any) => {
-      const cName = c.name || c.cohortName || '';
-      return (cName.toLowerCase() === 'arm' || cName.toLowerCase() === 'di' || cName.toLowerCase().includes('district')) &&
-      !cohortMap[c.parentId];
-    });
-    console.log('[getDIForCFL] All DI-named cohorts found:', JSON.stringify(allDICohorts.map((c: any) => ({ name: c.name || c.cohortName, cohortId: c.cohortId, parentId: c.parentId }))));
-    console.log('[getDIForCFL] All cohorts summary:', JSON.stringify(allCohorts.map((c: any) => ({ name: c.name || c.cohortName, cohortId: c.cohortId, parentId: c.parentId, type: c.type }))));
-    // Prefer type=SCHOOL over COHORT: the real DI cohort is always SCHOOL type.
-    // A COHORT-typed "di" is just a sub-group, not the actual District Incharge cohort.
-    const diCohort = allDICohorts.find((c: any) => c.type?.toUpperCase() === 'SCHOOL')
-                  || allDICohorts[0];
-    if (diCohort) {
-      let diUidFromCohort = diCohort.parentId;
-      
-      // If the parentId is empty, we must fetch the members of the cohort to find the DI
-      if (!diUidFromCohort || diUidFromCohort.length < 10) {
-        try {
-          console.log(`[getDIForCFL] Fallback: Fetching members for DI cohort ${diCohort.cohortId}...`);
-          const membersResponse = await post(`${USER_SERVICE_URL}/cohortmember/list`, {
-            limit: 0, offset: 0, filters: { cohortId: [diCohort.cohortId] }
-          }, headers);
-          
-          const members = membersResponse?.data?.result?.userDetails || [];
-          const diMember = members.find((m: any) => {
-            const r = m.role?.toUpperCase();
-            return r === 'ARM' || r === 'DI' || r === 'DISTRICT INCHARGE';
-          });
-          if (diMember && diMember.userId) {
-            diUidFromCohort = diMember.userId;
-            console.log(`[getDIForCFL] Fallback: Found DI member from cohort: ${diMember.firstName} | userId: ${diUidFromCohort}`);
-          }
-        } catch (err) {
-          console.warn(`[getDIForCFL] Fallback: Failed to fetch members for DI cohort:`, err);
-        }
-      }
-
-      console.log('[getDIForCFL] Fallback: found DI cohort by name:', diCohort.name || diCohort.cohortName, '| userId:', diUidFromCohort);
-      
-      if (!diUidFromCohort || diUidFromCohort.length < 10) {
-         console.warn('[getDIForCFL] Fallback could not resolve DI userId.');
-         return null;
-      }
-      
-      // Try to get the real DI name via user/read
-      try {
-        const userUrl = `${USER_SERVICE_URL}/read/${diUidFromCohort}?fieldvalue=false`;
-        const userResponse = await get(userUrl, headers);
-        const rawResponse = userResponse?.data;
-        // Log the FULL raw response so we can see the actual structure
-        console.log('[getDIForCFL] user/read RAW response:', JSON.stringify(rawResponse));
-        
-        // The user/read API response is: { result: { userData: { firstName, lastName, ... } } }
-        const userInfo = rawResponse?.result?.userData ||
-                         rawResponse?.result?.response || 
-                         rawResponse?.result?.userDetails?.[0] ||
-                         rawResponse?.result ||
-                         rawResponse?.data ||
-                         rawResponse;
-        
-        console.log('[getDIForCFL] userInfo object:', JSON.stringify(userInfo));
-        
-        // Try every possible name field
-        const firstName = userInfo?.firstName || userInfo?.first_name || userInfo?.given_name || '';
-        const lastName  = userInfo?.lastName  || userInfo?.last_name  || userInfo?.family_name || '';
-        const fullName  = [firstName, lastName].filter(Boolean).join(' ').trim();
-        
-        const displayName = fullName 
-          || userInfo?.name 
-          || userInfo?.fullName
-          || userInfo?.displayName
-          || userInfo?.username
-          || userInfo?.preferred_username
-          || '';
-          
-        console.log('[getDIForCFL] ✅ DI user (fallback):', displayName || '(empty — check raw log above)', '| userId:', diUidFromCohort);
-        return { id: diUidFromCohort, name: displayName || 'ARM' };
-      } catch (userErr) {
-        console.warn('[getDIForCFL] user/read failed in fallback:', userErr);
-        return { id: diUidFromCohort, name: 'ARM' };
-      }
-    }
-
-    console.warn('[getDIForCFL] Could not find DI in cohort hierarchy.');
-    return null;
+    const groupIds = await getMyGroupIds('learner', headers);
+    if (groupIds.length === 0) return null;
+    const response = await post(
+      `${USER_SERVICE_URL}/cohortmember/list`,
+      { limit: 0, offset: 0, filters: { cohortId: groupIds, cohortRole: 'reviewer', status: ['active'] } },
+      headers
+    );
+    const data = response?.data?.data || response?.data;
+    const members: any[] = data?.result?.userDetails || [];
+    const groupOrder = new Map(groupIds.map((id, i) => [id, i]));
+    const reviewer = members
+      // Only rows the server marks as Reviewer of one of these groups, never the user themself
+      .filter((m: any) => m.cohortRoleCode === 'reviewer' && m.userId && m.userId !== selfId && groupOrder.has(m.cohortId))
+      .sort((a: any, b: any) => (groupOrder.get(a.cohortId) ?? 0) - (groupOrder.get(b.cohortId) ?? 0))[0];
+    if (!reviewer) return null;
+    const name = joinUserName(reviewer.firstName, reviewer.middleName, reviewer.lastName) || reviewer.username || '';
+    return { id: reviewer.userId, name };
   } catch (error) {
-    console.error('Error in getDIForCFL:', error);
+    console.warn('Could not load the reviewer of my groups:', error);
     return null;
   }
 };

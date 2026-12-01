@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined';
 import { refreshReviewerFlag, startsOnTeamDashboard } from '@learner/utils/swadhaarReviewer';
+import { ensureRoleDisplayName } from '@learner/utils/swadhaarRoles';
 import { SwadhaarDesktopHome } from '@learner/components/Swadhaar/Desktop';
 import WorkspacePremiumOutlinedIcon from '@mui/icons-material/WorkspacePremiumOutlined';
 import StarRoundedIcon from '@mui/icons-material/StarRounded';
@@ -203,7 +204,8 @@ export default function SwadhaarHomePage() {
       const storedName = localStorage.getItem('firstName') || localStorage.getItem('name') || 'Trainer';
       const tenantId = localStorage.getItem('tenantId') || tenant?.tenantId || '';
       setUserName(storedName);
-      const role = localStorage.getItem('roleDisplayName') || localStorage.getItem('userRole') || 'Trainer';
+      // Task 24: the organisation role's display name, stored at sign-in (worked out here for older sessions)
+      const role = (await ensureRoleDisplayName()) || localStorage.getItem('userRole') || 'Trainer';
 
       setDesignation(role.toLowerCase() === 'learner' ? 'Trainer' : role);
 

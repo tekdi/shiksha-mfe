@@ -70,7 +70,8 @@ const TrainerAccordion: React.FC<TrainerAccordionProps> = ({ trainer }) => {
           <Box sx={{ mb: 1 }}>
             {trainer.courses.length === 0 && (
               <Typography sx={{ color: '#999', fontSize: '11px', fontFamily: 'Inter', mb: 1 }}>
-                {t("CFL_DASHBOARD.NO_COURSE_DATA_FOUND_FOR_THIS_TRAINER")}
+                {/* Progress that could not be loaded is shown as "—", never as a number */}
+                {trainer.progressUnavailable ? '—' : t("CFL_DASHBOARD.NO_COURSE_DATA_FOUND_FOR_THIS_TRAINER")}
               </Typography>
             )}
             {trainer.courses.map((course) => (
@@ -79,10 +80,14 @@ const TrainerAccordion: React.FC<TrainerAccordionProps> = ({ trainer }) => {
                 key={course.id}
                 name={course.name}
                 status={course.status}
-                progressText={t("CFL_DASHBOARD.PROGRESS_PERCENT_COMPLETED").replace(
-                  "{{percent}}",
-                  String(Math.round(course.completionPercentage ?? 0))
-                )}
+                progressText={
+                  course.completionPercentage === undefined
+                    ? '—'
+                    : t("CFL_DASHBOARD.PROGRESS_PERCENT_COMPLETED").replace(
+                        "{{percent}}",
+                        String(Math.round(course.completionPercentage))
+                      )
+                }
               />
             ))}
           </Box>

@@ -4,7 +4,10 @@ export interface Trainer {
   avatarUrl?: string;
   currentLevel: string;
   location: string;
-  progress: number; // overall percentage
+  /** Overall percentage (average of the enrolled courses); null when it could not be loaded or there is no course */
+  progress: number | null;
+  /** True when the member's LMS progress could not be loaded; the screens show "—" */
+  progressUnavailable?: boolean;
   courses: CourseStats[];
   designation?: string;
 }
@@ -13,6 +16,7 @@ export interface CourseStats {
   id: string;
   name: string;
   status: 'completed' | 'in-progress' | 'locked';
+  /** undefined when the course's tracking could not be loaded (shown as "—") */
   completionPercentage?: number;
   /** Course order in the Swadhaar LMS */
   ordering?: number;

@@ -23,9 +23,10 @@ export const getDisplayLocation = (profileData: any): string => {
 
 /** Label key for a profile's location row: "District Incharge Location", "ARM Location" or "Trainer Location". */
 export const getLocationLabelKey = (role?: string | null): string => {
-  const r = String(role || '').trim().toUpperCase();
+  // Code or display name ("District In-charge"): compared without spaces and hyphens
+  const r = String(role || '').trim().toUpperCase().replace(/[\s-]+/g, '');
   if (r === 'ARM') return 'LEARNER_APP.PROFILE.FIELD_LOCATION_ARM';
-  if (r === 'CFL' || r === 'DI' || r === 'CFL INCHARGE' || r === 'DISTRICT INCHARGE') return 'LEARNER_APP.PROFILE.FIELD_LOCATION_DI';
+  if (r === 'CFL' || r === 'DI' || r === 'CFLINCHARGE' || r === 'DISTRICTINCHARGE') return 'LEARNER_APP.PROFILE.FIELD_LOCATION_DI';
   return 'LEARNER_APP.PROFILE.FIELD_LOCATION_TRAINER';
 };
 

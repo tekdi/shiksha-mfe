@@ -11,6 +11,7 @@ import { useTenant } from '@learner/context/TenantContext';
 import { useTranslation } from '@shared-lib';
 import { SwadhaarDesktopLogin } from '@learner/components/Swadhaar/Desktop';
 import { getMyReviewerGroups, REVIEWER_FLAG_KEY } from '@learner/utils/swadhaarReviewer';
+import { storeRoleDisplayName } from '@learner/utils/swadhaarRoles';
 
 const SWADHAAR_TENANT_ID = '35529b5d-526f-4da5-bc6e-64f740023d26';
 const PRIMARY = '#E6873C';
@@ -166,10 +167,12 @@ console.log("USER data---",userData)
       // ('CFL' / 'ARM' / 'Trainer'). Derive `userRole` from the stable roleCode so a
       // rename cannot change behaviour; keep the label for display only.
       const LEGACY_ROLE_BY_CODE: Record<string, string> = { cfl: 'CFL', arm: 'ARM', trainer: 'Trainer' };
-      const roleDisplayName = userData?.tenantData?.[0]?.roleName || '';
-      const userRole = LEGACY_ROLE_BY_CODE[roleCode] || roleDisplayName;
+      const roleTitle = userData?.tenantData?.[0]?.roleName || '';
+      const userRole = LEGACY_ROLE_BY_CODE[roleCode] || roleTitle;
       const userId = userData?.userId;
       const tenantId = userData?.tenantData?.[0]?.tenantId;
+      // Task 24: the header shows the role's display name ("District In-charge"), not its code
+      await storeRoleDisplayName(roleCode, roleTitle, token, tenantId, userData?.tenantData?.[0]?.displayName);
       const tenantName = userData?.tenantData?.[0]?.tenantName;
       const createdAt = userData?.createdAt;
 
