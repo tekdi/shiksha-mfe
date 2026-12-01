@@ -356,6 +356,14 @@
     "ADMIN_UPDATED_SUCCESSFULLY": "एडमिन को सफलतापूर्वक अपडेट किया गया है!"
   },
   "COHORTS": {
+    "MEMBER_PICKER": {
+      "FULL_NAME": "पूर्ण नाव",
+      "EMPLOYEE_ID": "कर्मचारी आयडी",
+      "STATE": "राज्य",
+      "DISTRICT": "जिल्हा",
+      "BRANCH": "शाखा",
+      "ORGANISATION_NAME": "संस्थेचे नाव"
+    },
     "SEARCHBAR_PLACEHOLDER": "गट शोधा..",
     "TITLE": "गट आणि कोहोर्ट",
     "SUBTITLE": "शिक्षार्थींना शाखा, प्रादेशिक किंवा प्रशिक्षण ट्रॅक गटांमध्ये व्यवस्थापित करा.",
@@ -1758,6 +1766,10 @@
     }
   },
   "FILTERS": {
+    "SEARCH_OPTIONS": "शोधा...",
+    "SEARCH_STATE": "राज्य शोधा",
+    "SEARCH_DISTRICT": "जिल्हा शोधा",
+    "NO_MATCHES": "काहीही सापडले नाही",
     "SEARCH": "शोधा",
     "STATUS": "स्थिती",
     "ALL_STATUSES": "सर्व स्थिती",

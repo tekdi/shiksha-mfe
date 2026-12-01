@@ -31,6 +31,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
 import PersonAddOutlinedIcon from '@mui/icons-material/PersonAddOutlined';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
+import { useTranslation } from 'next-i18next';
 import nextI18NextConfig from '../../../next-i18next.config.js';
 import { displayLastName } from '@/utils/userName';
 import SDBVHierarchyFilter, { SDBVFilterValues } from '@/components/common/SDBVHierarchyFilter';
@@ -58,7 +59,10 @@ export interface UserRow {
   name: string;
   email: string;
   role: string;
-  stateDistrict: string;
+  /** State, district and branch names (ids until resolveRowLocations fills in the names) */
+  state: string;
+  district: string;
+  /** Branch name, or the text typed under "Other" (branch_other) */
   branch: string;
   employeeId: string;
   organisationCode: string;
@@ -152,7 +156,8 @@ const resolveRowLocations = async (rows: UserRow[]): Promise<UserRow[]> => {
       const names = await cache.get(key)!;
       return {
         ...row,
-        stateDistrict: [names.state, names.district].filter(Boolean).join(' · ') || '-',
+        state: names.state || '-',
+        district: names.district || '-',
         branch: names.branchOther || names.block || '-',
       };
     })
@@ -171,7 +176,8 @@ const mapUserToRow = (u: any, idx: number): UserRow => {
     name: nameParts.filter(Boolean).join(' ') || u.name || u.username || '-',
     email: u.email && u.email !== '-' ? u.email : u.username || '-',
     role: u.role || u.tenantData?.[0]?.roleName || '-',
-    stateDistrict: [location.state, location.district].filter(Boolean).join(' · ') || '-',
+    state: location.state || '-',
+    district: location.district || '-',
     branch: location.branchOther || location.block || '-',
     employeeId: trimmedOrEmpty(u.employeeId) || '-',
     organisationCode: trimmedOrEmpty(u.organisationCode),
@@ -230,10 +236,56 @@ const HEAD_CELL_SX = {
   color: '#6B7280',
   borderBottom: '1px solid #E5E7EB',
   whiteSpace: 'nowrap',
+  backgroundColor: '#F9FAFB',
 } as const;
 
-/** Task 32: select, Full Name, Employee ID and Organization Role only, so the table fits without scrolling sideways */
-const USER_TABLE_COLUMNS = 4;
+const BODY_CELL_SX = { borderBottom: '1px solid #F3F4F6', py: 1.2 } as const;
+
+/**
+ * A3 (client meeting 30 Nov): select, Full Name, Employee ID, State, District, Branch and Organization Name,
+ * so users with the same name can be told apart. The table scrolls sideways inside its card; the checkbox and
+ * Full Name columns stay in view (sticky). Organization Role is a filter only.
+ */
+const CHECKBOX_COL_WIDTH = 48;
+const USER_TABLE_COLUMNS: Array<{ key: 'name' | 'employeeId' | 'state' | 'district' | 'branch' | 'organisation'; labelKey: string; width: number }> = [
+  { key: 'name', labelKey: 'COHORTS.MEMBER_PICKER.FULL_NAME', width: 200 },
+  { key: 'employeeId', labelKey: 'COHORTS.MEMBER_PICKER.EMPLOYEE_ID', width: 120 },
+  { key: 'state', labelKey: 'COHORTS.MEMBER_PICKER.STATE', width: 130 },
+  { key: 'district', labelKey: 'COHORTS.MEMBER_PICKER.DISTRICT', width: 140 },
+  { key: 'branch', labelKey: 'COHORTS.MEMBER_PICKER.BRANCH', width: 160 },
+  { key: 'organisation', labelKey: 'COHORTS.MEMBER_PICKER.ORGANISATION_NAME', width: 190 },
+];
+const USER_TABLE_COLSPAN = USER_TABLE_COLUMNS.length + 1;
+const USER_TABLE_MIN_WIDTH = USER_TABLE_COLUMNS.reduce((sum, c) => sum + c.width, CHECKBOX_COL_WIDTH);
+
+/** Keeps the checkbox (left 0) and Full Name (left = checkbox width) columns in view while scrolling sideways */
+const stickySx = (left: number, header = false) =>
+  ({
+    position: 'sticky',
+    left,
+    zIndex: header ? 3 : 1,
+    // The row's own (opaque) background, so scrolled cells do not show through
+    backgroundColor: header ? '#F9FAFB' : 'inherit',
+    ...(left > 0 && { boxShadow: 'inset -1px 0 0 #E5E7EB' }),
+  }) as const;
+
+/** One line with an ellipsis; the full text is in a tooltip */
+const EllipsisText: React.FC<{ text: string; bold?: boolean }> = ({ text, bold }) => (
+  <Tooltip title={text !== '-' ? text : ''} placement="top-start" enterDelay={400}>
+    <Typography
+      noWrap
+      sx={{ fontSize: bold ? '13px' : '12.5px', fontWeight: bold ? 600 : 400, color: bold ? '#111827' : '#4B5563' }}
+    >
+      {text}
+    </Typography>
+  </Tooltip>
+);
+
+/** Organization Name; the code when a user has no stored name */
+const organisationText = (row: UserRow): string => row.organisationName || row.organisationCode || '-';
+
+const cellText = (row: UserRow, key: (typeof USER_TABLE_COLUMNS)[number]['key']): string =>
+  key === 'organisation' ? organisationText(row) : row[key] || '-';
 
 const getSubmitIcon = (submitting: boolean, isAddMembersMode: boolean) => {
   if (submitting) return <CircularProgress size={16} color="inherit" />;
@@ -248,6 +300,7 @@ const getSubmitLabel = (submitting: boolean, isAddMembersMode: boolean, selected
 
 export default function CreateCohortPage() {
   const router = useRouter();
+  const { t } = useTranslation();
   const { cohortId: queryCohortId, mode } = router.query;
   const isAddMembersMode = Boolean(queryCohortId) || mode === 'addMembers';
   const targetCohortId = typeof queryCohortId === 'string' ? queryCohortId : '';
@@ -578,7 +631,7 @@ export default function CreateCohortPage() {
     if (loadingUsers) {
       return (
         <TableRow>
-          <TableCell colSpan={USER_TABLE_COLUMNS} sx={{ textAlign: 'center', py: 6 }}>
+          <TableCell colSpan={USER_TABLE_COLSPAN} sx={{ textAlign: 'center', py: 6 }}>
             <CircularProgress size={28} sx={{ color: 'primary.main', mb: 1 }} />
             <Typography sx={{ fontSize: '13px', color: '#6B7280' }}>
               Loading users directory...
@@ -590,7 +643,7 @@ export default function CreateCohortPage() {
     if (users.length === 0) {
       return (
         <TableRow>
-          <TableCell colSpan={USER_TABLE_COLUMNS} sx={{ textAlign: 'center', py: 6 }}>
+          <TableCell colSpan={USER_TABLE_COLSPAN} sx={{ textAlign: 'center', py: 6 }}>
             <Typography sx={{ fontSize: '13.5px', color: '#6B7280' }}>
               No users found matching the filter criteria.
             </Typography>
@@ -609,12 +662,15 @@ export default function CreateCohortPage() {
           onClick={() => handleToggleUser(row)}
           sx={{
             cursor: isExisting ? 'default' : 'pointer',
-            '&.Mui-selected': { backgroundColor: 'primary.50' },
+            // Opaque backgrounds, which the sticky cells inherit
+            backgroundColor: '#FFFFFF',
+            '&.MuiTableRow-hover:hover': { backgroundColor: '#F9FAFB' },
+            '&.Mui-selected, &.Mui-selected:hover': { backgroundColor: 'primary.100' },
             '&:last-child td': { border: 0 },
             ...(isExisting && { backgroundColor: '#F3F4F6', opacity: 0.6 }),
           }}
         >
-          <TableCell padding="checkbox" sx={{ borderBottom: '1px solid #F3F4F6' }}>
+          <TableCell padding="checkbox" sx={{ ...BODY_CELL_SX, py: 0, ...stickySx(0) }}>
             <Checkbox
               size="small"
               checked={isSelected}
@@ -629,24 +685,14 @@ export default function CreateCohortPage() {
             />
           </TableCell>
 
-          <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography sx={{ fontSize: '13px', fontWeight: 600, color: '#111827', wordBreak: 'break-word' }}>
-              {row.name}
-            </Typography>
-          </TableCell>
-
-          <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography sx={{ fontSize: '12.5px', color: '#4B5563', whiteSpace: 'nowrap' }}>
-              {row.employeeId}
-            </Typography>
-          </TableCell>
-
-          <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.2 }}>
-            <Typography sx={{ fontSize: '12.5px', color: '#6B7280' }}>
-              {roleLabelFor(tenantRoles, row.role) || row.role}
-            </Typography>
-          </TableCell>
-
+          {USER_TABLE_COLUMNS.map((col) => (
+            <TableCell
+              key={col.key}
+              sx={{ ...BODY_CELL_SX, ...(col.key === 'name' && stickySx(CHECKBOX_COL_WIDTH)) }}
+            >
+              <EllipsisText text={cellText(row, col.key)} bold={col.key === 'name'} />
+            </TableCell>
+          ))}
         </TableRow>
       );
     })
@@ -759,11 +805,18 @@ export default function CreateCohortPage() {
               </Typography>
             </Box>
 
-            <TableContainer sx={{ minHeight: 340 }}>
-              <Table size="small">
+            {/* Scrolls sideways inside the card when the columns do not fit */}
+            <TableContainer sx={{ minHeight: 340, overflowX: 'auto' }}>
+              <Table size="small" sx={{ tableLayout: 'fixed', minWidth: USER_TABLE_MIN_WIDTH }}>
+                <colgroup>
+                  <col style={{ width: CHECKBOX_COL_WIDTH }} />
+                  {USER_TABLE_COLUMNS.map((col) => (
+                    <col key={col.key} style={{ width: col.width }} />
+                  ))}
+                </colgroup>
                 <TableHead>
-                  <TableRow sx={{ backgroundColor: '#F9FAFB' }}>
-                    <TableCell padding="checkbox" sx={{ borderBottom: '1px solid #E5E7EB' }}>
+                  <TableRow>
+                    <TableCell padding="checkbox" sx={{ ...HEAD_CELL_SX, ...stickySx(0, true) }}>
                       <Checkbox
                         size="small"
                         indeterminate={isSomeCurrentPageSelected}
@@ -776,9 +829,19 @@ export default function CreateCohortPage() {
                         }}
                       />
                     </TableCell>
-                    <TableCell sx={HEAD_CELL_SX}>Full Name</TableCell>
-                    <TableCell sx={HEAD_CELL_SX}>Employee ID</TableCell>
-                    <TableCell sx={HEAD_CELL_SX}>Organization Role</TableCell>
+                    {USER_TABLE_COLUMNS.map((col) => (
+                      <TableCell
+                        key={col.key}
+                        sx={{
+                          ...HEAD_CELL_SX,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          ...(col.key === 'name' && stickySx(CHECKBOX_COL_WIDTH, true)),
+                        }}
+                      >
+                        {t(col.labelKey)}
+                      </TableCell>
+                    ))}
                   </TableRow>
                 </TableHead>
 

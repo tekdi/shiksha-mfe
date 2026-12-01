@@ -127,10 +127,10 @@ export default function BranchManagementPage() {
 
   const columns: ColumnDef<Branch>[] = useMemo(
     () => [
-      { id: 'code', label: t('ADMINISTRATION.BRANCH.CODE'), minWidth: 110, render: (row) => row.code || NONE },
       { id: 'name', label: t('ADMINISTRATION.BRANCH.NAME'), minWidth: 180 },
-      { id: 'districtName', label: t('ADMINISTRATION.BRANCH.DISTRICT'), render: (row) => row.districtName || NONE },
+      { id: 'code', label: t('ADMINISTRATION.BRANCH.CODE'), minWidth: 110, render: (row) => row.code || NONE },
       { id: 'stateName', label: t('ADMINISTRATION.BRANCH.STATE'), render: (row) => row.stateName || NONE },
+      { id: 'districtName', label: t('ADMINISTRATION.BRANCH.DISTRICT'), render: (row) => row.districtName || NONE },
       {
         id: 'userCount',
         label: t('ADMINISTRATION.COLUMNS.USERS'),

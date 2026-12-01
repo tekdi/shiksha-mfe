@@ -356,6 +356,14 @@
     "ADMIN_UPDATED_SUCCESSFULLY": "अ‍ॅडमिन यशस्वीपणे अद्ययावत केला"
   },
   "COHORTS": {
+    "MEMBER_PICKER": {
+      "FULL_NAME": "पूरा नाम",
+      "EMPLOYEE_ID": "कर्मचारी आईडी",
+      "STATE": "राज्य",
+      "DISTRICT": "जिला",
+      "BRANCH": "शाखा",
+      "ORGANISATION_NAME": "संगठन का नाम"
+    },
     "SEARCHBAR_PLACEHOLDER": "समूहों को खोजें..",
     "TITLE": "समूह और कोहोर्ट",
     "SUBTITLE": "शिक्षार्थियों को शाखा, क्षेत्रीय या प्रशिक्षण ट्रैक समूहों में व्यवस्थित करें।",
@@ -1756,6 +1764,10 @@
     }
   },
   "FILTERS": {
+    "SEARCH_OPTIONS": "खोजें...",
+    "SEARCH_STATE": "राज्य खोजें",
+    "SEARCH_DISTRICT": "जिला खोजें",
+    "NO_MATCHES": "कोई परिणाम नहीं मिला",
     "SEARCH": "खोजें",
     "STATUS": "स्थिति",
     "ALL_STATUSES": "सभी स्थिति",
