@@ -383,9 +383,9 @@ export const getCohortLearnerIds = async (cohortId: string): Promise<string[]> =
     });
     const rows = getMemberRows(res);
     rows.forEach((row) => {
-      const role = String(row.role || row.membershipRole || 'Student').toLowerCase();
+       // Task 18: the group role is cohortRoleCode; `role` is the user's own (tenant) role
       const userId = row.userId || row.id;
-      if (userId && role !== 'reviewer' && isCurrentMember(row)) ids.push(userId);
+      if (userId && toCohortRoleCode(row.cohortRoleCode) === 'learner' && isCurrentMember(row)) ids.push(userId);
     });
     if (rows.length < COHORT_MEMBER_PAGE_SIZE) break;
   }

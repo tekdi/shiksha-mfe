@@ -38,13 +38,14 @@ import {
   getTenantRoles,
   roleLabelFor,
   TenantRole,
+   resendWelcomeEmail,
 } from '@/services/UserService';
 import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import CreateUserModal from '@/components/common/CreateUserModal';
 import SendNotificationDialog from '@/components/common/SendNotificationDialog';
 import { sendInAppNotification } from '@/services/NotificationService';
 import { readUserLocation, resolveLocationLabels, UserLocation } from '@/utils/userLocation';
-import { AddToGroupDialog, AddReviewUsersDialog, UserGroup, ReviewUser } from '@/components/common/UserGroupDialogs';
+import { AddToGroupDialog, AddAsReviewerDialog, UserGroup } from '@/components/common/UserGroupDialogs';
 import {
   bulkCreateCohortMembers,
   setCohortMemberRole,
@@ -388,13 +389,11 @@ export default function UserDetailsPage() {
   const roleLabel = roleLabelFor(tenantRoles, parsedUser.role) || parsedUser.role;
   const groupRoleLabels = useGroupRoleLabels();
   const [groupReviewers, setGroupReviewers] = useState<Array<{ id: string; name: string; group: string }>>([]);
-  const [individualReviews, setIndividualReviews] = useState<ReviewUser[]>([]);
   const [addGroupOpen, setAddGroupOpen] = useState(false);
   const [groupToRemove, setGroupToRemove] = useState<UserGroup | null>(null);
   const [addReviewOpen, setAddReviewOpen] = useState(false);
   const [courseProgress, setCourseProgress] = useState<UserCourseProgress[]>([]);
   const [progressLoading, setProgressLoading] = useState(true);
-  const [reviewToRemove, setReviewToRemove] = useState<ReviewUser | null>(null);
 
   const loadGroups = useCallback(async () => {
     if (!userId) return;
@@ -484,6 +483,67 @@ export default function UserDetailsPage() {
       setFeedback({ open: true, message: e?.response?.data?.params?.errmsg || e?.message || t('USERS.DETAIL.MSG_GROUP_ROLE_FAILED'), severity: 'error' });
     } finally {
       setSavingGroupRole(null);
+    }
+  };
+ // Task 18: makes the user a Reviewer in the picked groups. A member gets their group role changed; anyone else
+  // joins as Reviewer (cohort member bulkCreate with members[] + cohortRoleCode). Their own role is not touched.
+  const handleAddAsReviewer = async (groups: UserGroup[]) => {
+    const current = new Map(userGroups.map((g) => [g.cohortId, g]));
+    const toChange = groups.filter((g) => current.get(g.cohortId)?.membershipId);
+    const toEnrol = groups.filter((g) => !current.get(g.cohortId)?.membershipId);
+    const failures: string[] = [];
+    for (const g of toChange) {
+      try {
+        await setCohortMemberRole(current.get(g.cohortId)!.membershipId as string, 'reviewer');
+      } catch (e) {
+        failures.push(`${g.name}: ${apiErrorMessage(e) || t('USERS.DETAIL.MSG_GROUP_ROLE_FAILED')}`);
+      }
+    }
+    if (toEnrol.length > 0) {
+      try {
+        const res = await bulkCreateCohortMembers({
+          cohortId: toEnrol.map((g) => g.cohortId),
+          members: [{ userId, cohortRoleCode: 'reviewer' }],
+          status: 'active',
+        });
+        const errors = Array.isArray(res?.result?.errors) ? res.result.errors.map(String) : [];
+        failures.push(...errors);
+      } catch (e) {
+        failures.push(...toEnrol.map((g) => `${g.name}: ${apiErrorMessage(e) || t('USERS.DETAIL.MSG_ADD_AS_REVIEWER_FAILED')}`));
+      }
+    }
+    await loadGroups();
+    const saved = Math.max(groups.length - failures.length, 0);
+    if (failures.length === 0) {
+      setFeedback({ open: true, message: t('USERS.DETAIL.MSG_ADDED_AS_REVIEWER', { name: parsedUser.fullName, groups: groups.map((g) => g.name).join(', ') }), severity: 'success' });
+      setAddReviewOpen(false);
+    } else if (saved === 0) {
+      // Keeps the dialog open with the reason
+      throw new Error(failures.slice(0, 2).join('; ') || t('USERS.DETAIL.MSG_ADD_AS_REVIEWER_FAILED'));
+    } else {
+      setFeedback({
+        open: true,
+        message: t('USERS.DETAIL.MSG_ADD_AS_REVIEWER_PARTIAL', { name: parsedUser.fullName, saved, total: groups.length, errors: failures.slice(0, 2).join('; ') }),
+        severity: 'error',
+      });
+      setAddReviewOpen(false);
+    }
+  };
+
+  // Task 30: sends the welcome email again; needs an email address on the account
+  const [resendingWelcome, setResendingWelcome] = useState(false);
+  const userEmail = typeof userData?.email === 'string' && userData.email.includes('@') ? userData.email.trim() : '';
+  const handleResendWelcome = async () => {
+    if (!userEmail) return;
+    setResendingWelcome(true);
+    try {
+      await resendWelcomeEmail(userId);
+      setFeedback({ open: true, message: t('USERS.DETAIL.MSG_WELCOME_SENT', { email: userEmail }), severity: 'success' });
+    } catch (e) {
+      console.error('Failed to resend the welcome email:', e);
+      setFeedback({ open: true, message: apiErrorMessage(e) || t('USERS.DETAIL.MSG_WELCOME_FAILED'), severity: 'error' });
+    } finally {
+      setResendingWelcome(false);
     }
   };
 
@@ -714,7 +774,30 @@ export default function UserDetailsPage() {
             >
               {t('USERS.DETAIL.BTN_SEND_NOTIFICATION')}
             </Button>
-
+       <Tooltip title={userEmail ? '' : t('USERS.DETAIL.RESEND_WELCOME_NO_EMAIL')}>
+              {/* A disabled button gets no hover events, so the tooltip sits on this wrapper */}
+              <span>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={handleResendWelcome}
+                  disabled={!userEmail || resendingWelcome}
+                  startIcon={resendingWelcome ? <CircularProgress size={14} color="inherit" /> : undefined}
+                  sx={{
+                    textTransform: 'none',
+                    borderRadius: '8px',
+                    fontSize: '13px',
+                    fontWeight: 500,
+                    color: '#374151',
+                    borderColor: '#D1D5DB',
+                    backgroundColor: '#FFFFFF',
+                    '&:hover': { backgroundColor: '#F9FAFB', borderColor: '#9CA3AF' },
+                  }}
+                >
+                  {t('USERS.DETAIL.BTN_RESEND_WELCOME')}
+                </Button>
+              </span>
+            </Tooltip>
             <Button
               variant="outlined"
               size="small"
@@ -961,6 +1044,21 @@ export default function UserDetailsPage() {
               <Typography sx={{ fontSize: '15px', fontWeight: 700, color: '#111827' }}>
                 {t('USERS.DETAIL.CARD_GROUPS')}
               </Typography>
+              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => setAddReviewOpen(true)}
+                  sx={{
+                    textTransform: 'none',
+                    fontSize: '12px',
+                    borderRadius: '6px',
+                    borderColor: '#D1D5DB',
+                    color: '#374151',
+                  }}
+                >
+                  {t('USERS.DETAIL.BTN_ADD_AS_REVIEWER')}
+                </Button>
               <Button
                 size="small"
                 variant="outlined"
@@ -975,6 +1073,7 @@ export default function UserDetailsPage() {
               >
                 {t('USERS.DETAIL.BTN_ADD_TO_GROUP')}
               </Button>
+                </Box>
             </Box>
 
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -1245,16 +1344,12 @@ export default function UserDetailsPage() {
         onAdd={handleAddToGroup}
         onRemove={handleRemoveFromGroup}
       />
-      <AddReviewUsersDialog
+      <AddAsReviewerDialog
         open={addReviewOpen}
-        reviewerName={parsedUser.fullName}
-        excludeId={userId}
-        assignedIds={individualReviews.map((u) => u.id)}
+       userName={parsedUser.fullName}
+        currentGroups={userGroups}
         onClose={() => setAddReviewOpen(false)}
-        onAdd={(picked) => {
-          setIndividualReviews((prev) => [...prev, ...picked.filter((u) => !prev.some((x) => x.id === u.id))]);
-          setAddReviewOpen(false);
-        }}
+       onConfirm={handleAddAsReviewer}
       />
       <Dialog open={Boolean(groupToRemove)} onClose={() => setGroupToRemove(null)}>
         <DialogTitle sx={{ fontWeight: 700, fontSize: '16px' }}>{t('USERS.DETAIL.REMOVE_FROM_TITLE', { group: groupToRemove?.name })}</DialogTitle>
@@ -1283,30 +1378,7 @@ export default function UserDetailsPage() {
         </DialogActions>
       </Dialog>
 
-      <Dialog open={Boolean(reviewToRemove)} onClose={() => setReviewToRemove(null)}>
-        <DialogTitle sx={{ fontWeight: 700, fontSize: '16px' }}>{t('USERS.DETAIL.REMOVE_REVIEWER')}</DialogTitle>
-        <DialogContent>
-          <Typography sx={{ fontSize: '13.5px', color: '#4B5563' }}>
-            {t('USERS.DETAIL.REMOVE_REVIEWER_BODY', { user: reviewToRemove?.name, name: parsedUser.fullName })}
-          </Typography>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setReviewToRemove(null)}>{t('USERS.DETAIL.CANCEL')}</Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              const r = reviewToRemove;
-              setReviewToRemove(null);
-              if (!r) return;
-              setIndividualReviews((prev) => prev.filter((x) => x.id !== r.id));
-              setFeedback({ open: true, message: t('USERS.DETAIL.MSG_REVIEWER_REMOVED', { user: r.name }), severity: 'success' });
-            }}
-          >
-            {t('USERS.DETAIL.REMOVE')}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
+  
       {/* Snackbar feedback */}
       <Snackbar
         open={feedback.open}

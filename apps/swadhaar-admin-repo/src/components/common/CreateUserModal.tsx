@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { joinUserName } from '@/utils/userName';
 import { Box, Typography, Grid } from '@mui/material';
 import { useTranslation } from 'next-i18next';
 import MasterDataService, { LocationOption } from '@/services/MasterDataService';
+import { listBranches, listOrganisations } from '@/services/MastersService';
 import { getSessionTenantId } from '@/utils/API/serviceHeaders';
 import {
   createUserAccount,
@@ -10,7 +11,6 @@ import {
   getUserDetailsInfo,
   getTenantRoles,
   changeUserRole,
-  findOrganisationName,
   TenantRole,
 } from '@/services/UserService';
 import { showToastMessage } from '@/components/Toastify';
@@ -19,6 +19,7 @@ import CommonButton from './CommonButton';
 import CommonDialog from './CommonDialog';
 import CommonSelect from './CommonSelect';
 import CommonTextField from './CommonTextField';
+import AsyncSearchSelect, { AsyncOption } from './AsyncSearchSelect';
 import {
   buildCreateUserPayload,
   buildUpdateUserPayload,
@@ -39,56 +40,49 @@ interface FormState {
   username: string;
   password: string;
   employeeId: string;
+  /** Code of the organisation picked in the Organization Name dropdown (sent as organisationCode) */
   organisationCode: string;
+  /** Name of that organisation, shown in the dropdown and sent with the code */
   organisationName: string;
   email: string;
   phone: string;
   gender: string;
   state: string;
   district: string;
+  /** Branch value (block option id) picked in the Branch dropdown */
   branch: string;
-  /** Branch typed in when BRANCH_OTHER is picked in the Branch dropdown */
-  branchOther: string;
+  /** Name of that branch, shown in the dropdown */
+  branchName: string;
   program: string;
   role: string;
 }
 
+type FieldKey = keyof FormState;
 type OrganisationKey = 'employeeId' | 'organisationCode' | 'organisationName';
 const ORGANISATION_KEYS: OrganisationKey[] = ['employeeId', 'organisationCode', 'organisationName'];
+
+/**
+ * Whether a stored organisation / branch can still be picked. 'inactive' and 'missing' values are shown
+ * read-only until the admin picks an active one; 'unknown' = not checked yet.
+ */
+type MasterStatus = 'unknown' | 'active' | 'inactive' | 'missing';
 
 /** Sentinel gender value meaning "not selected" (kept as-is for the submit logic). */
 const GENDER_NOT_SELECTED = 'Select';
 const STATE_FIELD_ID = SWADHAAR_FIELD_IDS.STATE;
 const PHONE_REGEX = /^\d{10}$/;
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
-/** Same rule as the user service (ORG_IDENTIFIER_PATTERN): letters, digits, "-" and "_" */
-const ORG_IDENTIFIER_REGEX = /^[A-Za-z0-9_-]+$/;
-/** Employee ID and Organization Code: letters and digits only, up to 10 characters */
+/** Employee ID: letters and digits only, up to 10 characters */
 const ALPHANUMERIC_REGEX = /^[A-Za-z0-9]+$/;
 const EMPLOYEE_ID_MAX = 10;
-const ORGANISATION_CODE_MAX = 10;
 /** Drops every character that is not a letter or digit, then cuts to the limit (so other keys type nothing) */
 const toAlphanumeric = (value: string, max: number) => value.replace(/[^A-Za-z0-9]/g, '').slice(0, max);
-const ORGANISATION_NAME_MAX = 150;
-const ORG_LOOKUP_DELAY_MS = 400;
-/** Branch dropdown option that shows a text box for a branch that is not in the list (Task 29) */
-const BRANCH_OTHER = '__other__';
-const BRANCH_OTHER_MAX = 150;
-/** The typed branch name: letters (A-Z, a-z) and spaces between words */
-const LETTERS_ONLY_REGEX = /^[A-Za-z]+( [A-Za-z]+)*$/;
-const toLettersOnly = (value: string, max: number) =>
-  value.replace(/[^A-Za-z ]/g, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
-/** Organization Name: letters, digits and spaces */
-const NAME_WITH_SPACES_REGEX = /^[A-Za-z0-9 ]+$/;
-const toAlphanumericWithSpaces = (value: string, max: number) =>
-  value.replace(/[^A-Za-z0-9 ]/g, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
-
-const validateBranchOther = (value: string) => {
-  const v = value.trim();
-  if (!v) return 'USERS.FORM.ERROR_BRANCH_OTHER_REQUIRED';
-  if (v.length > BRANCH_OTHER_MAX) return 'USERS.FORM.ERROR_ORG_FIELD_TOO_LONG';
-  return LETTERS_ONLY_REGEX.test(v) ? undefined : 'USERS.FORM.ERROR_BRANCH_OTHER_INVALID';
-};
+/** Options listed per search in the Organization Name and Branch dropdowns */
+const DROPDOWN_PAGE_SIZE = 50;
+/** Enough to find a stored branch among every branch of its district */
+const DISTRICT_BRANCHES_MAX = 500;
+/** Value of the read-only option that shows a stored "Other" branch */
+const LEGACY_BRANCH_OTHER = '__legacy_branch_other__';
 
 const GENDER_OPTIONS: { value: string; labelKey: string }[] = [
   { value: GENDER_NOT_SELECTED, labelKey: 'COMMON.SELECT' },
@@ -110,12 +104,13 @@ const initialFormState: FormState = {
   state: '',
   district: '',
   branch: '',
-  branchOther: '',
+  branchName: '',
   program: '',
   role: '',
 };
 
 const toStr = (val: any): string => (val !== null && val !== undefined ? String(val) : '');
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const formatGender = (gender?: any) => {
   if (!gender) return GENDER_NOT_SELECTED;
@@ -151,28 +146,29 @@ const hasLabelOrName = (cf: any, names: string[]): boolean =>
 /** Builds the form state from a row of the users list (initial prefill). */
 const formStateFromInitialData = (initialData: any): FormState => {
   const rawUsername = toStr(initialData.username);
-  const branchOther = toStr(initialData.branchOther).trim();
+  // A stored "Other" branch is not a branch option; it is shown read-only (see legacyBranchOther)
+  const hasBranchOther = Boolean(toStr(initialData.branchOther).trim());
   return {
     fullName: toStr(initialData.fullName || initialData.name),
     username: rawUsername,
     password: '',
     employeeId: toStr(initialData.employeeId),
-    organisationCode: toStr(initialData.organisationCode),
+    organisationCode: toStr(initialData.organisationCode).trim().toUpperCase(),
     organisationName: toStr(initialData.organisationName),
     email: cleanPlaceholder(toStr(initialData.email), '-'),
     phone: toStr(initialData.phone || initialData.mobile) || phoneFromUsername(rawUsername, ''),
     gender: formatGender(initialData.gender),
     state: toStr(initialData.state),
     district: toStr(initialData.district),
-    branch: branchOther ? BRANCH_OTHER : cleanPlaceholder(initialData.branch, '[Branch]'),
-    branchOther,
+    branch: hasBranchOther ? '' : cleanPlaceholder(initialData.branch, '[Branch]').replace(/^-$/, ''),
+    branchName: '',
     program: cleanPlaceholder(initialData.program, '[Program]'),
     role: cleanPlaceholder(initialData.role, '-'),
   };
 };
 
-/** Overlays the full server profile on top of the current form state. */
-const mergeServerUserIntoForm = (prev: FormState, user: any): FormState => {
+/** The full server profile: form values plus the stored "Other" branch text. */
+const readServerUser = (prev: FormState, user: any): { form: FormState; branchOther: string } => {
   const nameFromParts = joinUserName(user.firstName, user.middleName, user.lastName);
   const computedName = nameFromParts || toStr(user.name) || prev.fullName;
   const uEmail = toStr(user.email);
@@ -200,23 +196,25 @@ const mergeServerUserIntoForm = (prev: FormState, user: any): FormState => {
     (cf) => cf.fieldId === SWADHAAR_FIELD_IDS.BRANCH_OTHER || hasLabelOrName(cf, ['branch_other'])
   );
 
-  return {
+  const organisationCode = toStr(user.organisationCode).trim().toUpperCase();
+  const form: FormState = {
     fullName: computedName || prev.fullName,
     username: uUsername || prev.username,
     password: prev.password,
     employeeId: toStr(user.employeeId) || prev.employeeId,
-    organisationCode: toStr(user.organisationCode) || prev.organisationCode,
+    organisationCode: organisationCode || prev.organisationCode,
     organisationName: toStr(user.organisationName) || prev.organisationName,
     email: uEmail && uEmail !== '-' ? uEmail : prev.email,
     phone: computedPhone || prev.phone,
     gender: computedGender === GENDER_NOT_SELECTED ? prev.gender : computedGender,
     state: stateVal || prev.state,
     district: districtVal || prev.district,
-    branch: branchOtherVal ? BRANCH_OTHER : branchVal || prev.branch,
-    branchOther: branchOtherVal || prev.branchOther,
+    branch: branchOtherVal ? '' : branchVal || prev.branch,
+    branchName: branchOtherVal ? '' : prev.branchName,
     program: toStr(user.program) || prev.program,
     role: computedRole && computedRole !== '-' ? computedRole : prev.role,
   };
+  return { form, branchOther: branchOtherVal };
 };
 
 const SECTION_TITLE_SX = {
@@ -243,65 +241,104 @@ const validateUsername = (username: string, isEdit: boolean) => {
   return PHONE_REGEX.test(username) ? undefined : 'USERS.FORM.ERROR_USERNAME_INVALID';
 };
 
-const validateEmail = (email: string, isEdit: boolean) => {
-  if (!email || email === '-') return 'USERS.FORM.ERROR_EMAIL_REQUIRED';
-  return !EMAIL_REGEX.test(email)
-    ? 'USERS.FORM.ERROR_EMAIL_INVALID'
-    : undefined;
+/** Email is optional; a typed one must be valid */
+const validateEmail = (email: string) => {
+  if (!email || email === '-') return undefined;
+  return EMAIL_REGEX.test(email) ? undefined : 'USERS.FORM.ERROR_EMAIL_INVALID';
 };
 
-const validatePhone = (phone: string, isEdit: boolean) => {
+const validatePhone = (phone: string) => {
   if (!phone || phone === '-') return 'USERS.FORM.ERROR_PHONE_REQUIRED';
   return PHONE_REGEX.test(phone) ? undefined : 'USERS.FORM.ERROR_PHONE_INVALID';
 };
 
-const validateOrgIdentifier = (value: string, max: number, pattern: RegExp = ORG_IDENTIFIER_REGEX) => {
-  if (!value) return undefined;
-  if (value.length > max) return 'USERS.FORM.ERROR_ORG_FIELD_TOO_LONG';
-  return pattern.test(value) ? undefined : 'USERS.FORM.ERROR_ORG_FIELD_INVALID';
+/** Employee ID is mandatory. A stored value the admin did not change is not checked for format (older records). */
+const validateEmployeeId = (value: string, unchangedStored: boolean) => {
+  const v = value.trim();
+  if (!v) return 'USERS.FORM.ERROR_EMPLOYEE_ID_REQUIRED';
+  if (unchangedStored) return undefined;
+  if (v.length > EMPLOYEE_ID_MAX) return 'USERS.FORM.ERROR_ORG_FIELD_TOO_LONG';
+  return ALPHANUMERIC_REGEX.test(v) ? undefined : 'USERS.FORM.ERROR_ORG_FIELD_INVALID';
+};
+
+/** i18n keys of the messages under each field; anything else in `errors` is a server message shown as is */
+const ERROR_KEY_PREFIX = 'USERS.FORM.';
+
+/** Words in a server message that name a field of this form (checked in this order) */
+const SERVER_FIELD_PATTERNS: Array<[FieldKey, RegExp]> = [
+  ['employeeId', /employee\s*id|employeeid/i],
+  ['organisationCode', /organi[sz]ation\s*(code|name)|organi[sz]ationcode|organi[sz]ationname|\borgani[sz]ation\b(?!\s*role)/i],
+  ['role', /organi[sz]ation\s*role|\brole(id)?\b/i],
+  ['branch', /\bbranch\b|\bblock\b/i],
+  ['district', /\bdistrict\b|\bcity\b/i],
+  ['state', /\bstates?\b/i],
+  ['phone', /\bphone\b|\bmobile\b/i],
+  ['fullName', /full\s*name|fullname|first\s*name|firstname|\bname\b/i],
+  ['email', /\bemail\b/i],
+];
+
+/** API field names (a `field` property in the error body) to the form field */
+const API_FIELD_NAMES: Record<string, FieldKey> = {
+  fullname: 'fullName',
+  name: 'fullName',
+  firstname: 'fullName',
+  lastname: 'fullName',
+  mobile: 'phone',
+  phone: 'phone',
+  state: 'state',
+  states: 'state',
+  district: 'district',
+  city: 'district',
+  branch: 'branch',
+  block: 'branch',
+  employeeid: 'employeeId',
+  organisationcode: 'organisationCode',
+  organizationcode: 'organisationCode',
+  organisationname: 'organisationCode',
+  organizationname: 'organisationCode',
+  organisation: 'organisationCode',
+  organization: 'organisationCode',
+  role: 'role',
+  roleid: 'role',
+  organisationrole: 'role',
+  organizationrole: 'role',
+  email: 'email',
+};
+
+/** Every message an error body carries (Nest validation sends `message` as an array) */
+const errorMessages = (body: any): string[] => {
+  const raw = [body?.params?.errmsg, body?.message, body?.error, body?.result?.message];
+  return raw
+    .flatMap((m) => (Array.isArray(m) ? m : [m]))
+    .filter((m) => typeof m === 'string' && m.trim())
+    .map((m: string) => m.trim());
 };
 
 /**
- * Employee ID and Organization Code are optional, but an Employee ID needs a code (it is unique per
- * code), and a code that is not stored yet needs a name. `codeIsKnown` is true once the code has
- * been found, so its stored name is used.
+ * Field errors in a user-service 400/409 response: { field: message }. A body may name its field
+ * (`field` / `params.field`), or say it in the message ("<field> is required", "Organisation code X is inactive").
+ * A duplicate Employee ID is matched on its error code, because a duplicate username or email is also a 409.
  */
-const validateOrganisationFields = (
-  form: Pick<FormState, OrganisationKey>,
-  codeIsKnown: boolean
-): Partial<Record<OrganisationKey, string>> => {
-  const employeeId = form.employeeId.trim();
-  const code = form.organisationCode.trim();
-  const name = form.organisationName.trim();
-  const result: Partial<Record<OrganisationKey, string>> = {
-    employeeId: validateOrgIdentifier(employeeId, EMPLOYEE_ID_MAX, ALPHANUMERIC_REGEX),
-    organisationCode:
-      validateOrgIdentifier(code, ORGANISATION_CODE_MAX, ALPHANUMERIC_REGEX) ||
-      (employeeId && !code ? 'USERS.FORM.ERROR_ORG_CODE_REQUIRED' : undefined),
-    organisationName:
-      name.length > ORGANISATION_NAME_MAX
-        ? 'USERS.FORM.ERROR_ORG_FIELD_TOO_LONG'
-        : name && !NAME_WITH_SPACES_REGEX.test(name)
-          ? 'USERS.FORM.ERROR_ORG_NAME_INVALID'
-          : code && !codeIsKnown && !name
-          ? 'USERS.FORM.ERROR_ORG_NAME_REQUIRED'
-          : undefined,
-  };
-  ORGANISATION_KEYS.forEach((key) => {
-    if (!result[key]) delete result[key];
+const serverFieldErrors = (body: any): Partial<Record<FieldKey, string>> => {
+  const result: Partial<Record<FieldKey, string>> = {};
+  if (!body) return result;
+  const messages = errorMessages(body);
+  if (toStr(body?.params?.err) === 'EMPLOYEE_ID_EXISTS') {
+    result.employeeId = 'USERS.FORM.ERROR_EMPLOYEE_ID_EXISTS';
+    return result;
+  }
+  const namedField = toStr(body?.field || body?.params?.field || body?.result?.field)
+    .replace(/[\s_-]/g, '')
+    .toLowerCase();
+  if (namedField && API_FIELD_NAMES[namedField]) {
+    result[API_FIELD_NAMES[namedField]] = messages[0] || 'USERS.FORM.ERROR_FIELD_INVALID';
+    return result;
+  }
+  messages.forEach((message) => {
+    const match = SERVER_FIELD_PATTERNS.find(([, pattern]) => pattern.test(message));
+    if (match && !result[match[0]]) result[match[0]] = message;
   });
   return result;
-};
-
-/**
- * Maps a user-service organisation error to the field it belongs to, or undefined for other errors.
- * Matched on the error code, not the 409 status, because a duplicate username or email is also a 409.
- */
-const organisationErrorField = (err: string, message: string): OrganisationKey | undefined => {
-  if (err === 'EMPLOYEE_ID_EXISTS') return 'employeeId';
-  if (/organisationName is required/i.test(message)) return 'organisationName';
-  if (/organisationCode is required/i.test(message)) return 'organisationCode';
-  return undefined;
 };
 
 const isSuccessfulUpdate = (response: any) =>
@@ -309,6 +346,12 @@ const isSuccessfulUpdate = (response: any) =>
   response?.responseCode === 200 ||
   Boolean(response?.result) ||
   response?.params?.status === 'successful';
+
+const toOrgOption = (org: { code: string; name: string }): AsyncOption => ({
+  value: org.code,
+  label: org.name || org.code,
+  secondary: org.code,
+});
 
 const CreateUserModal: React.FC<CreateUserModalProps> = ({
   open,
@@ -325,26 +368,21 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
   const originalRoleRef = useRef('');
   // Employee ID / Organization values the user had when the dialog opened; unchanged ones are not sent on edit
   const originalOrgRef = useRef<Record<OrganisationKey, string>>({ employeeId: '', organisationCode: '', organisationName: '' });
-  // "Other" branch stored when the dialog opened; switching away from it sends '' so the server drops it
-  const originalBranchOtherRef = useRef('');
-  // Organization Code lookup: 'found' = the code exists, so its stored name is shown and locked
-  const [orgLookup, setOrgLookup] = useState<'idle' | 'loading' | 'found' | 'new'>('idle');
-  // The name the lookup filled in, so it can be cleared again when the admin switches to a new code
-  const autoFilledNameRef = useRef('');
-  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
+  // District and branch stored when the dialog opened; an unchanged branch is not sent on edit
+  const originalDistrictRef = useRef('');
+  const originalBranchRef = useRef('');
+  // "Other" branch stored when the dialog opened (Task 29, now retired): shown read-only, cleared once replaced
+  const [legacyBranchOther, setLegacyBranchOther] = useState('');
+  // Whether the stored organisation / branch is still active (edit only)
+  const [orgStatus, setOrgStatus] = useState<MasterStatus>('unknown');
+  const [branchStatus, setBranchStatus] = useState<MasterStatus>('unknown');
+  const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [loading, setLoading] = useState<boolean>(false);
 
   // Dynamic location options
   const [states, setStates] = useState<LocationOption[]>([]);
   const [districts, setDistricts] = useState<LocationOption[]>([]);
-  const [branches, setBranches] = useState<LocationOption[]>([]);
-  const [programs, setPrograms] = useState<LocationOption[]>([]);
   const [tenantRoles, setTenantRoles] = useState<TenantRole[]>([]);
-
-  // Load programs from MasterDataService
-  useEffect(() => {
-    setPrograms(MasterDataService.getPrograms());
-  }, []);
 
   // Roles for the dropdown (Task 8b): the API's roles a user can hold (Admin + organisation roles, never a
   // group role); the display name is shown, the role id is the value sent on create
@@ -392,34 +430,20 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
         });
     } else {
       setDistricts([]);
-      setBranches([]);
     }
   }, [formData.state]);
-
-  // Fetch branches (blocks) when district changes
-  useEffect(() => {
-    if (formData.district) {
-      MasterDataService.getBlocks(formData.district)
-        .then((res) => {
-          setBranches(res);
-        })
-        .catch((err) => {
-          console.error('Failed to fetch branches:', err);
-        });
-    } else {
-      setBranches([]);
-    }
-  }, [formData.district]);
 
   // Reset or initialize on open
   useEffect(() => {
     if (!open) return;
     setErrors({});
-    setOrgLookup('idle');
-    autoFilledNameRef.current = '';
+    setOrgStatus('unknown');
+    setBranchStatus('unknown');
     if (!(initialData && isEdit)) {
       originalOrgRef.current = { employeeId: '', organisationCode: '', organisationName: '' };
-      originalBranchOtherRef.current = '';
+      originalDistrictRef.current = '';
+      originalBranchRef.current = '';
+      setLegacyBranchOther('');
       setFormData(initialFormState);
       return;
     }
@@ -431,7 +455,9 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
       organisationCode: initialForm.organisationCode,
       organisationName: initialForm.organisationName,
     };
-    originalBranchOtherRef.current = initialForm.branchOther;
+    originalDistrictRef.current = initialForm.district;
+    originalBranchRef.current = initialForm.branch;
+    setLegacyBranchOther(toStr(initialData.branchOther).trim());
     setFormData(initialForm);
 
     // Call getUserDetailsInfo to fetch complete profile data from server
@@ -440,64 +466,87 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
     getUserDetailsInfo(targetUserId)
       .then((res: any) => {
         const user = res?.result?.userData || res?.userData || res?.result || res;
-        if (user) {
-          setFormData((prev) => {
-            const merged = mergeServerUserIntoForm(prev, user);
-            // Only count the server's email as the original while the admin has not edited it
-            if (prev.email === originalEmailRef.current) originalEmailRef.current = merged.email;
-            if (prev.role === originalRoleRef.current) originalRoleRef.current = merged.role;
-            ORGANISATION_KEYS.forEach((key) => {
-              if (prev[key] === originalOrgRef.current[key]) originalOrgRef.current[key] = merged[key];
-            });
-            if (prev.branchOther === originalBranchOtherRef.current) originalBranchOtherRef.current = merged.branchOther;
-            return merged;
+        if (!user) return;
+        setFormData((prev) => {
+          const { form: merged, branchOther } = readServerUser(prev, user);
+          // Only count the server's values as the originals while the admin has not edited them
+          if (prev.email === originalEmailRef.current) originalEmailRef.current = merged.email;
+          if (prev.role === originalRoleRef.current) originalRoleRef.current = merged.role;
+          ORGANISATION_KEYS.forEach((key) => {
+            if (prev[key] === originalOrgRef.current[key]) originalOrgRef.current[key] = merged[key];
           });
-        }
+          if (prev.district === originalDistrictRef.current) originalDistrictRef.current = merged.district;
+          if (prev.branch === originalBranchRef.current) {
+            originalBranchRef.current = merged.branch;
+            setLegacyBranchOther(branchOther);
+          }
+          return merged;
+        });
       })
       .catch((err) => {
         console.warn('Could not fetch user details for prefill:', err);
       });
   }, [open, initialData, isEdit]);
 
-  // Organization Code lookup: an existing code fills in (and locks) its stored name; a new code needs a name
+  // Edit: is the stored organisation still active? An inactive or unknown one stays as it is (read-only)
+  // until the admin picks an active organisation
   useEffect(() => {
-    if (!open) return;
+    if (!open || !isEdit) return;
     const code = formData.organisationCode.trim().toUpperCase();
-    if (!code || !ORG_IDENTIFIER_REGEX.test(code)) {
-      setOrgLookup('idle');
+    if (!code || code !== originalOrgRef.current.organisationCode.trim().toUpperCase()) {
+      setOrgStatus(code ? 'active' : 'unknown');
       return;
     }
     let cancelled = false;
-    setOrgLookup('loading');
-    const timer = setTimeout(() => {
-      findOrganisationName(code)
-        .then((name) => {
-          if (cancelled) return;
-          setFormData((prev) => {
-            if (name) {
-              autoFilledNameRef.current = name;
-              return { ...prev, organisationName: name };
-            }
-            // A name filled in for another code does not belong to this new code
-            if (autoFilledNameRef.current && prev.organisationName === autoFilledNameRef.current) {
-              autoFilledNameRef.current = '';
-              return { ...prev, organisationName: '' };
-            }
-            return prev;
-          });
-          setOrgLookup(name ? 'found' : 'new');
-        })
-        .catch((err) => {
-          console.warn('Organization Code lookup failed:', err);
-          // The server still checks the code on save, so let the admin type a name
-          if (!cancelled) setOrgLookup('new');
-        });
-    }, ORG_LOOKUP_DELAY_MS);
+    listOrganisations({ page: 0, rowsPerPage: DROPDOWN_PAGE_SIZE, search: code, status: 'all' })
+      .then(({ items }) => {
+        if (cancelled) return;
+        const match = items.find((o) => o.code.toUpperCase() === code);
+        setOrgStatus(match ? (match.isActive ? 'active' : 'inactive') : 'missing');
+        if (match?.name) {
+          setFormData((prev) => (prev.organisationCode === formData.organisationCode ? { ...prev, organisationName: match.name } : prev));
+        }
+      })
+      .catch((err) => {
+        console.warn('Could not check the organisation:', err);
+        // The server still checks the code; an unchanged one is not sent
+        if (!cancelled) setOrgStatus('unknown');
+      });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
     };
-  }, [open, formData.organisationCode]);
+  }, [open, isEdit, formData.organisationCode]);
+
+  // Edit: name and status of the stored branch (users store the branch value; older records may hold its name)
+  useEffect(() => {
+    if (!open || !isEdit) return;
+    const { branch, district } = formData;
+    if (!branch || !district || branch !== originalBranchRef.current) {
+      setBranchStatus(branch ? 'active' : 'unknown');
+      return;
+    }
+    let cancelled = false;
+    listBranches({ page: 0, rowsPerPage: DISTRICT_BRANCHES_MAX, status: 'all', districtValue: district })
+      .then(({ items }) => {
+        if (cancelled) return;
+        const match = items.find((b) => b.value === branch) || items.find((b) => sameText(b.name, branch));
+        if (!match) {
+          setBranchStatus('missing');
+          return;
+        }
+        // A branch stored by name is the same branch as its value
+        originalBranchRef.current = match.value;
+        setFormData((prev) => (prev.branch === branch ? { ...prev, branch: match.value, branchName: match.name } : prev));
+        setBranchStatus(match.isActive ? 'active' : 'inactive');
+      })
+      .catch((err) => {
+        console.warn('Could not check the branch:', err);
+        if (!cancelled) setBranchStatus('unknown');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isEdit, formData.branch, formData.district]);
 
   // Match state label or value with states list once loaded
   useEffect(() => {
@@ -522,24 +571,11 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
           d.label.toLowerCase() === formData.district.toLowerCase()
       );
       if (match && match.value !== formData.district) {
+        if (formData.district === originalDistrictRef.current) originalDistrictRef.current = match.value;
         setFormData((prev) => ({ ...prev, district: match.value }));
       }
     }
   }, [districts, formData.district]);
-
-  // Match branch label or value with branches list once loaded
-  useEffect(() => {
-    if (branches.length > 0 && formData.branch && formData.branch !== BRANCH_OTHER) {
-      const match = branches.find(
-        (b) =>
-          b.value === formData.branch ||
-          b.label.toLowerCase() === formData.branch.toLowerCase()
-      );
-      if (match && match.value !== formData.branch) {
-        setFormData((prev) => ({ ...prev, branch: match.value }));
-      }
-    }
-  }, [branches, formData.branch]);
 
   const roleOptions = React.useMemo(() => {
     const options = tenantRoles.map((r) => ({ value: r.id, label: r.label }));
@@ -551,129 +587,124 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
     return options;
   }, [tenantRoles, formData.role]);
 
-  /** Error for one field as its value is typed (undefined when valid or when the field has no live rule) */
-  const liveFieldError = (field: keyof FormState, value: string): string | undefined => {
-    const v = value.trim();
-    switch (field) {
-      case 'fullName':
-        return validateFullName(v, isEdit);
-      case 'email':
-        return validateEmail(v, isEdit);
-      case 'phone':
-        return validatePhone(v, isEdit);
-      case 'username':
-        return validateUsername(v, isEdit);
-      case 'employeeId':
-        return validateOrgIdentifier(v, EMPLOYEE_ID_MAX, ALPHANUMERIC_REGEX);
-      case 'organisationCode':
-        return validateOrgIdentifier(v, ORGANISATION_CODE_MAX, ALPHANUMERIC_REGEX);
-      case 'organisationName':
-        return validateOrganisationFields({ ...formData, organisationName: value }, orgCodeIsKnown).organisationName;
-      case 'branchOther':
-        return validateBranchOther(value);
-      case 'password':
-        return !isEdit && value && value.length < 8 ? 'USERS.FORM.ERROR_PASSWORD_MIN' : undefined;
-      default:
-        return undefined;
+  // Organization Name dropdown: active organisations only, searched on the server by name or code
+  const fetchOrganisationOptions = useCallback(
+    (search: string) =>
+      listOrganisations({ page: 0, rowsPerPage: DROPDOWN_PAGE_SIZE, search, status: 'active' }).then(({ items }) =>
+        items.map(toOrgOption)
+      ),
+    []
+  );
+
+  // Branch dropdown: active branches of the chosen district
+  const fetchBranchOptions = useCallback(
+    (search: string) =>
+      formData.district
+        ? listBranches({
+            page: 0,
+            rowsPerPage: DROPDOWN_PAGE_SIZE,
+            search,
+            status: 'active',
+            districtValue: formData.district,
+          }).then(({ items }) =>
+            items.map((b) => ({ value: b.value, label: b.name, secondary: b.code || undefined }))
+          )
+        : Promise.resolve([]),
+    [formData.district]
+  );
+
+  const orgIsLegacy = isEdit && (orgStatus === 'inactive' || orgStatus === 'missing') &&
+    formData.organisationCode === originalOrgRef.current.organisationCode;
+  const branchIsLegacy = isEdit && (branchStatus === 'inactive' || branchStatus === 'missing') &&
+    Boolean(formData.branch) && formData.branch === originalBranchRef.current;
+  // The stored "Other" branch is shown while no branch is picked in the user's original district
+  const showLegacyBranchOther = isEdit && Boolean(legacyBranchOther) && !formData.branch &&
+    formData.district === originalDistrictRef.current;
+
+  // Memoised: a new value object on every render would make the dropdown reset what the admin is typing
+  const orgValue = useMemo<AsyncOption | null>(
+    () =>
+      formData.organisationCode
+        ? { ...toOrgOption({ code: formData.organisationCode, name: formData.organisationName }), disabled: orgIsLegacy }
+        : null,
+    [formData.organisationCode, formData.organisationName, orgIsLegacy]
+  );
+
+  const branchValue = useMemo<AsyncOption | null>(() => {
+    if (formData.branch) {
+      return { value: formData.branch, label: formData.branchName || formData.branch, disabled: branchIsLegacy };
     }
+    return showLegacyBranchOther ? { value: LEGACY_BRANCH_OTHER, label: legacyBranchOther, disabled: true } : null;
+  }, [formData.branch, formData.branchName, branchIsLegacy, showLegacyBranchOther, legacyBranchOther]);
+
+  const employeeIdUnchanged = isEdit &&
+    Boolean(originalOrgRef.current.employeeId.trim()) &&
+    formData.employeeId.trim() === originalOrgRef.current.employeeId.trim();
+
+  /** Every client-side error of the form: mandatory fields (Task 26) and formats */
+  const clientErrors = (form: FormState): Partial<Record<FieldKey, string>> => {
+    const all: Partial<Record<FieldKey, string | undefined>> = {
+      fullName: validateFullName(toStr(form.fullName).trim(), isEdit),
+      username: validateUsername(toStr(form.username).trim(), isEdit),
+      email: validateEmail(toStr(form.email).trim()),
+      phone: validatePhone(toStr(form.phone).trim()),
+      employeeId: validateEmployeeId(form.employeeId, employeeIdUnchanged),
+      organisationCode: form.organisationCode.trim() ? undefined : 'USERS.FORM.ERROR_ORG_REQUIRED',
+      state: form.state ? undefined : 'USERS.FORM.ERROR_STATE_REQUIRED',
+      role: form.role ? undefined : 'USERS.FORM.ERROR_ROLE_REQUIRED',
+      gender: form.gender === GENDER_NOT_SELECTED ? 'USERS.FORM.ERROR_GENDER_REQUIRED' : undefined,
+      password: !isEdit && form.password && form.password.length < 8 ? 'USERS.FORM.ERROR_PASSWORD_MIN' : undefined,
+    };
+    const result: Partial<Record<FieldKey, string>> = {};
+    (Object.keys(all) as FieldKey[]).forEach((key) => {
+      if (all[key]) result[key] = all[key];
+    });
+    return result;
   };
 
-  const handleChange = (field: keyof FormState, value: string) => {
-    setFormData((prev) => {
-      const next = { ...prev, [field]: toStr(value) };
-      // On create the username and phone number mirror each other (either can be edited) until they differ
-      const linked = prev.username === prev.phone;
-      if (!isEdit && linked && field === 'phone') next.username = toStr(value);
-      if (!isEdit && linked && field === 'username') next.phone = toStr(value).slice(0, 10);
-      // The name belongs to the code, so clearing the code clears it (the server does the same)
-      if (field === 'organisationCode' && !toStr(value).trim()) {
-        next.organisationName = '';
-        autoFilledNameRef.current = '';
-      }
-      // Cascade clear child location fields
-      if (field === 'state') {
-        next.district = '';
-        next.branch = '';
-      } else if (field === 'district') {
-        next.branch = '';
-      }
-      return next;
-    });
-
-    // Validate while typing, so the message under the field is always current
-    const live = liveFieldError(field, toStr(value));
-    setErrors((prev) => ({ ...prev, [field]: live }));
-    // A different code can make a duplicate Employee ID or a missing name error stale
-    if (field === 'organisationCode' && (errors.employeeId || errors.organisationName)) {
-      setErrors((prev) => ({ ...prev, employeeId: undefined, organisationName: undefined }));
-    }
-  };
-
-  const orgCodeIsKnown = orgLookup === 'found';
-  // On edit, a stored value that was not changed is never flagged (older records can hold "-" or longer values)
-  const orgFieldErrors = (() => {
-    const all = validateOrganisationFields(formData, orgCodeIsKnown);
-    if (!isEdit) return all;
-    ORGANISATION_KEYS.forEach((key) => {
-      if (formData[key].trim() === originalOrgRef.current[key].trim()) delete all[key];
-    });
-    return all;
-  })();
-  const orgLookupPending = Boolean(formData.organisationCode.trim()) && orgLookup === 'loading';
-  const branchOtherError = formData.branch === BRANCH_OTHER ? validateBranchOther(formData.branchOther) : undefined;
-
+  const currentClientErrors = clientErrors(formData);
   // Create and edit need every mandatory field filled and valid before the button enables
-  // (the username is fixed when editing, so it is not checked there)
-  const canCreate =
-    !validateFullName(toStr(formData.fullName).trim(), isEdit) &&
-    (isEdit || !validateUsername(toStr(formData.username).trim(), false)) &&
-    !validateEmail(toStr(formData.email).trim(), isEdit) &&
-    !validatePhone(toStr(formData.phone).trim(), isEdit) &&
-    formData.gender !== GENDER_NOT_SELECTED &&
-    Boolean(formData.role) &&
-    !(formData.password && formData.password.length < 8) &&
-    Object.keys(orgFieldErrors).length === 0 &&
-    !orgLookupPending &&
-    !branchOtherError;
+  const canCreate = Object.keys(currentClientErrors).length === 0;
+
+  /** Sets fields and shows each changed field's current error (server errors are dropped once a field changes) */
+  const updateFields = (changes: Partial<FormState>) => {
+    const next = { ...formData, ...changes };
+    // On create the username and phone number mirror each other (either can be edited) until they differ
+    const linked = formData.username === formData.phone;
+    if (!isEdit && linked && changes.phone !== undefined) next.username = changes.phone;
+    if (!isEdit && linked && changes.username !== undefined) next.phone = changes.username.slice(0, 10);
+    // Cascade clear child location fields
+    if (changes.state !== undefined && changes.state !== formData.state) {
+      next.district = '';
+      next.branch = '';
+      next.branchName = '';
+    } else if (changes.district !== undefined && changes.district !== formData.district) {
+      next.branch = '';
+      next.branchName = '';
+    }
+    setFormData(next);
+
+    const live = clientErrors(next);
+    setErrors((prev) => {
+      const updated = { ...prev };
+      (Object.keys(changes) as FieldKey[]).forEach((key) => {
+        updated[key] = live[key];
+      });
+      if (changes.state !== undefined || changes.district !== undefined) updated.branch = undefined;
+      return updated;
+    });
+  };
+
+  const handleChange = (field: FieldKey, value: string) => updateFields({ [field]: toStr(value) } as Partial<FormState>);
 
   const validate = (): boolean => {
-    const newErrors: Partial<Record<keyof FormState, string>> = {};
-    const fullName = toStr(formData.fullName).trim();
-    const email = toStr(formData.email).trim();
-    const phone = toStr(formData.phone).trim();
-    const password = toStr(formData.password);
-
-    // The same fields are mandatory when creating and editing (the username is fixed when editing)
-    const fieldErrors: Partial<Record<keyof FormState, string | undefined>> = {
-      fullName: validateFullName(fullName, isEdit),
-      username: validateUsername(toStr(formData.username).trim(), isEdit),
-      email: validateEmail(email, isEdit),
-      phone: validatePhone(phone, isEdit),
-      role: !formData.role ? 'USERS.FORM.ERROR_ROLE_REQUIRED' : undefined,
-      gender:
-        formData.gender === GENDER_NOT_SELECTED
-          ? 'USERS.FORM.ERROR_GENDER_REQUIRED'
-          : undefined,
-      password:
-        !isEdit && password && password.length < 8
-          ? 'USERS.FORM.ERROR_PASSWORD_MIN'
-          : undefined,
-      branchOther: branchOtherError,
-      ...orgFieldErrors,
-    };
-    (Object.keys(fieldErrors) as (keyof FormState)[]).forEach((key) => {
-      const message = fieldErrors[key];
-      if (message) newErrors[key] = message;
-    });
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    setErrors(currentClientErrors);
+    return canCreate;
   };
 
   /**
    * Employee ID / Organization fields for the request. Create sends what is filled in. Edit sends only
-   * changed fields (undefined keeps the stored value, '' clears it), and always sends the name with a
-   * changed code because a new code needs one.
+   * changed fields (undefined keeps the stored value), and the name with a changed code.
    */
   const organisationInput = (): Pick<UserInputFields, OrganisationKey> => {
     if (!isEdit) {
@@ -683,39 +714,37 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
         organisationName: formData.organisationName,
       };
     }
-    const changed = (key: OrganisationKey) =>
-      formData[key].trim().toLowerCase() !== originalOrgRef.current[key].trim().toLowerCase();
+    const changed = (key: OrganisationKey) => !sameText(formData[key], originalOrgRef.current[key]);
     const codeChanged = changed('organisationCode');
     return {
       employeeId: changed('employeeId') ? formData.employeeId : undefined,
       organisationCode: codeChanged ? formData.organisationCode : undefined,
-      organisationName: codeChanged || changed('organisationName') ? formData.organisationName : undefined,
+      organisationName: codeChanged ? formData.organisationName : undefined,
     };
   };
 
   /**
-   * Branch for the request: a picked branch goes in `branch`, an "Other" branch in `branchOther`. Edit sends
-   * branchOther '' when a stored "Other" branch is replaced, so the server clears it.
+   * Branch for the request. Edit sends the branch only when it changed, so a stored inactive branch can stay
+   * while other fields are saved, and sends branchOther '' to clear a stored "Other" branch once it is replaced.
    */
   const branchInput = (): Pick<UserInputFields, 'branch' | 'branchOther'> => {
-    if (formData.branch === BRANCH_OTHER) {
-      return { branch: '', branchOther: formData.branchOther.trim() };
-    }
-    const clearOther = isEdit && Boolean(originalBranchOtherRef.current.trim());
-    return { branch: formData.branch, branchOther: clearOther ? '' : undefined };
+    if (!isEdit) return { branch: formData.branch };
+    const branchChanged = Boolean(formData.branch) && formData.branch !== originalBranchRef.current;
+    const otherReplaced = Boolean(legacyBranchOther) &&
+      (Boolean(formData.branch) || formData.district !== originalDistrictRef.current);
+    return {
+      branch: branchChanged ? formData.branch : undefined,
+      branchOther: otherReplaced ? '' : undefined,
+    };
   };
 
-  /** Shows an Employee ID / Organization error from the server under its field; false for other errors */
-  const showOrganisationError = (body: any): boolean => {
-    const field = organisationErrorField(toStr(body?.params?.err), toStr(body?.params?.errmsg || body?.message));
-    if (!field) return false;
-    const key = {
-      employeeId: 'USERS.FORM.ERROR_EMPLOYEE_ID_EXISTS',
-      organisationCode: 'USERS.FORM.ERROR_ORG_CODE_REQUIRED',
-      organisationName: 'USERS.FORM.ERROR_ORG_NAME_REQUIRED',
-    }[field];
-    setErrors((prev) => ({ ...prev, [field]: key }));
-    showToastMessage(t(key), 'error');
+  /** Shows the field errors of a 400/409 response under their fields; false when it names no field */
+  const showServerFieldErrors = (body: any): boolean => {
+    const fieldErrors = serverFieldErrors(body);
+    const fields = Object.keys(fieldErrors) as FieldKey[];
+    if (fields.length === 0) return false;
+    setErrors((prev) => ({ ...prev, ...fieldErrors }));
+    showToastMessage(errorLabel(fieldErrors[fields[0]] as string), 'error');
     return true;
   };
 
@@ -745,7 +774,7 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
       showToastMessage(response?.params?.successmessage || t('USERS.FORM.UPDATE_SUCCESS'), 'success');
       onSuccess?.();
       onClose();
-    } else if (!showOrganisationError(response)) {
+    } else if (!showServerFieldErrors(response)) {
       showToastMessage(
         response?.params?.errmsg || response?.message || t('USERS.FORM.UPDATE_FAILED'),
         'error'
@@ -794,7 +823,7 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
         onSuccess?.();
         onClose();
         setFormData(initialFormState);
-      } else if (!showOrganisationError(response)) {
+      } else if (!showServerFieldErrors(response)) {
         const errorMsg =
           response?.params?.errmsg ||
           response?.message ||
@@ -803,7 +832,7 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
       }
     } catch (err: any) {
       console.error(isEdit ? 'Update user error:' : 'Create user error:', err);
-      if (showOrganisationError(err?.response?.data)) return;
+      if (showServerFieldErrors(err?.response?.data)) return;
       const errMsg =
         err?.response?.data?.params?.errmsg ||
         err?.response?.data?.message ||
@@ -815,14 +844,15 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
     }
   };
 
-  /** Translated error message for a field (errors hold i18n keys). */
-  const errorText = (field: keyof FormState) => (errors[field] ? t(errors[field] as string) : undefined);
+  /** Errors hold i18n keys, or a server message shown as it came */
+  const errorLabel = (message: string) => (message.startsWith(ERROR_KEY_PREFIX) ? t(message) : message);
+  const errorText = (field: FieldKey) => (errors[field] ? errorLabel(errors[field] as string) : undefined);
 
   const districtPlaceholder = formData.state
     ? t('USERS.FORM.SELECT_DISTRICT')
     : t('USERS.FORM.SELECT_STATE_FIRST');
   const branchPlaceholder = formData.district
-    ? t('USERS.FORM.SELECT_BRANCH')
+    ? t('USERS.FORM.BRANCH_SEARCH_PLACEHOLDER')
     : t('USERS.FORM.SELECT_DISTRICT_FIRST');
 
   return (
@@ -880,10 +910,11 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
               />
             </Grid>
 
-            {/* Employee ID (optional; unique within its Organization Code) */}
+            {/* Employee ID (unique within its organisation) */}
             <Grid item xs={12} sm={6}>
               <CommonTextField
                 label={t('USERS.FORM.EMPLOYEE_ID')}
+                required
                 value={formData.employeeId}
                 onChange={(e) => handleChange('employeeId', toAlphanumeric(e.target.value, EMPLOYEE_ID_MAX))}
                 error={Boolean(errors.employeeId)}
@@ -892,47 +923,33 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
               />
             </Grid>
 
-            {/* Organization Code (needed when an Employee ID is given) */}
+            {/* Organization Name (F8): active organisations; the picked one's code is what is saved */}
             <Grid item xs={12} sm={6}>
-              <CommonTextField
-                label={t('USERS.FORM.ORGANISATION_CODE')}
-                required={Boolean(formData.employeeId.trim())}
-                value={formData.organisationCode}
-                onChange={(e) =>
-                  handleChange('organisationCode', toAlphanumeric(e.target.value, ORGANISATION_CODE_MAX).toUpperCase())
+              <AsyncSearchSelect
+                id="create-user-organisation"
+                label={t('USERS.FORM.ORGANISATION_NAME')}
+                required
+                value={orgValue}
+                onChange={(option) =>
+                  updateFields({
+                    organisationCode: option && !option.disabled ? option.value : '',
+                    organisationName: option && !option.disabled ? option.label : '',
+                  })
                 }
+                fetchOptions={fetchOrganisationOptions}
+                placeholder={t('USERS.FORM.ORGANISATION_SEARCH_PLACEHOLDER')}
+                noOptionsText={t('USERS.FORM.NO_MATCHES')}
+                loadingText={t('USERS.FORM.LOADING_OPTIONS')}
                 error={Boolean(errors.organisationCode)}
                 helperText={errorText('organisationCode')}
-                hint={t('USERS.FORM.ORGANISATION_CODE_HINT')}
+                hint={orgIsLegacy ? t('USERS.FORM.ORGANISATION_INACTIVE_HINT') : t('USERS.FORM.ORGANISATION_HINT')}
               />
             </Grid>
 
-            {/* Organization Name: filled in and locked for a known code, typed for a new one */}
-            <Grid item xs={12} sm={6}>
-              <CommonTextField
-                label={t('USERS.FORM.ORGANISATION_NAME')}
-                required={Boolean(formData.organisationCode.trim()) && !orgCodeIsKnown}
-                value={formData.organisationName}
-                onChange={(e) => handleChange('organisationName', toAlphanumericWithSpaces(e.target.value, ORGANISATION_NAME_MAX))}
-                disabled={orgCodeIsKnown || orgLookupPending || !formData.organisationCode.trim()}
-                error={Boolean(errors.organisationName)}
-                helperText={errorText('organisationName')}
-                hint={
-                  {
-                    idle: t('USERS.FORM.ORGANISATION_NAME_HINT'),
-                    loading: t('USERS.FORM.ORGANISATION_NAME_CHECKING'),
-                    found: t('USERS.FORM.ORGANISATION_NAME_FOUND'),
-                    new: t('USERS.FORM.ORGANISATION_NAME_NEW'),
-                  }[orgLookup]
-                }
-              />
-            </Grid>
-
-            {/* Email address */}
+            {/* Email address (optional) */}
             <Grid item xs={12} sm={6}>
               <CommonTextField
                 label={t('USERS.FORM.EMAIL')}
-                required
                 type="email"
                 value={formData.email}
                 onChange={(e) => handleChange('email', e.target.value)}
@@ -968,21 +985,6 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 options={GENDER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) }))}
               />
             </Grid>
-
-            {/* Password (optional, create only; a temporary one is generated when blank) */}
-            {/* {!isEdit && ( */}
-            {/* <Grid item xs={12} sm={6}>
-              <CommonTextField
-                label={t('USERS.FORM.PASSWORD')}
-                type="password"
-                value={formData.password}
-                onChange={(e) => handleChange('password', e.target.value)}
-                error={Boolean(errors.password)}
-                helperText={errorText('password')}
-                hint={t('USERS.FORM.PASSWORD_HINT')}
-              />
-            </Grid> */}
-            {/* )} */}
           </Grid>
         </Box>
 
@@ -995,6 +997,7 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
             <Grid item xs={12} sm={6}>
               <CommonSelect
                 label={t('USERS.FORM.STATE')}
+                required
                 value={formData.state}
                 placeholder={t('USERS.FORM.SELECT_STATE')}
                 error={Boolean(errors.state)}
@@ -1011,40 +1014,36 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 value={formData.district}
                 placeholder={districtPlaceholder}
                 disabled={!formData.state}
+                error={Boolean(errors.district)}
+                helperText={errorText('district')}
                 onChange={(value) => handleChange('district', value)}
                 options={districts.map((d) => ({ value: d.value, label: d.label }))}
               />
             </Grid>
 
-            {/* Branch (Block) */}
+            {/* Branch (F9): active branches of the district */}
             <Grid item xs={12} sm={6}>
-              <CommonSelect
+              <AsyncSearchSelect
+                id="create-user-branch"
                 label={t('USERS.FORM.BRANCH')}
-                value={formData.branch}
-                placeholder={branchPlaceholder}
+                value={branchValue}
+                onChange={(option) =>
+                  updateFields({
+                    branch: option && !option.disabled ? option.value : '',
+                    branchName: option && !option.disabled ? option.label : '',
+                  })
+                }
+                fetchOptions={fetchBranchOptions}
+                fetchKey={formData.district}
                 disabled={!formData.district}
-                onChange={(value) => handleChange('branch', value)}
-                options={[
-                  ...branches.map((b) => ({ value: b.value, label: b.label })),
-                  { value: BRANCH_OTHER, label: t('USERS.FORM.BRANCH_OTHER_OPTION') },
-                ]}
+                placeholder={branchPlaceholder}
+                noOptionsText={t('USERS.FORM.NO_MATCHES')}
+                loadingText={t('USERS.FORM.LOADING_OPTIONS')}
+                error={Boolean(errors.branch)}
+                helperText={errorText('branch')}
+                hint={branchIsLegacy || showLegacyBranchOther ? t('USERS.FORM.BRANCH_LEGACY_HINT') : undefined}
               />
             </Grid>
-
-            {/* Branch name typed in when "Other" is picked */}
-            {formData.branch === BRANCH_OTHER && (
-              <Grid item xs={12} sm={6}>
-                <CommonTextField
-                  label={t('USERS.FORM.BRANCH_OTHER')}
-                  required
-                  value={formData.branchOther}
-                  placeholder={t('USERS.FORM.BRANCH_OTHER_PLACEHOLDER')}
-                  onChange={(e) => handleChange('branchOther', toLettersOnly(e.target.value, BRANCH_OTHER_MAX))}
-                  error={Boolean(errors.branchOther)}
-                  helperText={errorText('branchOther')}
-                />
-              </Grid>
-            )}
           </Grid>
         </Box>
 

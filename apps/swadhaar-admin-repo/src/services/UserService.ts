@@ -33,28 +33,6 @@ export const getUserList = async (
   }
 };
 
-/**
- * Returns the stored Organization Name for a code, or '' when no user in the tenant has that code yet.
- * The user service has no organisation lookup API, so this reads one user with the code from
- * /user/v1/list (filter organisationCode). Every user with a code stores that code's name, so the first one is enough.
- */
-export const findOrganisationName = async (organisationCode: string): Promise<string> => {
-  const code = organisationCode.trim().toUpperCase();
-  if (!code) return '';
-  try {
-    const response = await getUserList({
-      limit: 1,
-      offset: 0,
-      filters: { organisationCode: code, role: 'all', status: ['active', 'inactive'] },
-    });
-    const user = response?.result?.getUserDetails?.[0];
-    return typeof user?.organisationName === 'string' ? user.organisationName : '';
-  } catch (error: any) {
-    if (error?.response?.status === 404) return ''; // no user has this code yet
-    throw error;
-  }
-};
-
 export const getCohortMemberList = async (payload: any): Promise<any> => {
   try {
     const apiUrl = API_ENDPOINTS.cohortMemberList;
@@ -180,6 +158,12 @@ export const changeUserRole = async (userId: string, oldRoleId: string, newRoleI
   await post(API_ENDPOINTS.userRolesAssign, { tenantId, userId, roleId: [newRoleId] }, headers);
 };
 
+/** Task 30: sends the welcome email to the user again (POST /user/v1/resend-welcome/:userId, no body) */
+export const resendWelcomeEmail = async (userId: string): Promise<any> => {
+  const response = await post(API_ENDPOINTS.userResendWelcome(userId), {}, getServiceHeaders());
+  return response?.data;
+};
+
 /** Blocking sets the user inactive with a reason (PATCH /user/v1/update/:userId) */
 export const blockUser = async (userId: string): Promise<any> =>
   updateUserAccount(userId, { userData: { status: 'inactive', reason: 'Blocked by admin' } });
@@ -278,6 +262,22 @@ export const roleLabelFor = (roles: TenantRole[], role?: string | null): string 
   return match?.label || key;
 };
 
+/**
+ * Task 32: one page of POST /user/v1/list with every filter applied on the server. `filters.role` takes one
+ * role title; without it the list holds every role of the tenant. No match comes back as a 404, i.e. an empty page.
+ */
+export const listUsersPage = async (payload: any): Promise<{ users: any[]; total: number }> => {
+  try {
+    const response = await getUserList(payload);
+    return {
+      users: response?.result?.getUserDetails || [],
+      total: Number(response?.result?.totalCount) || 0,
+    };
+  } catch (error: any) {
+    if (error?.response?.status === 404) return { users: [], total: 0 };
+    throw error;
+  }
+};
 /**
  * Lists users by role title. /user/v1/list filters one role at a time (two roles return 404) and returns only
  * Students when no role is sent, so several titles become one call each, merged by createdAt and paged here.
