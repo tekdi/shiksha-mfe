@@ -329,6 +329,13 @@ const findDuplicateOptionError = (items: AssessmentQuestion[]): string | null =>
   return null;
 };
 
+/** Pass mark field → whole percentage 0–100 (empty or invalid → 70, the default) */
+const toPassPercentage = (value: string): number => {
+  const n = Number.parseFloat(value);
+  if (!Number.isFinite(n)) return 70;
+  return Math.min(100, Math.max(0, Math.round(n)));
+};
+
 const buildTestSettings = (f: {
   name: string;
   description: string;
@@ -341,7 +348,10 @@ const buildTestSettings = (f: {
   title: f.name.trim(),
   description: f.description.trim(),
   timeDuration: f.timeLimit ? Number(f.timeLimit) : 15,
-  passingMarks: Number.parseInt(f.passMark, 10) || 70,
+  // Task 53: the field is a percentage; the server grades by passingPercentage
+  // (score / total marks * 100). passingMarks keeps the same number for older screens.
+  passingPercentage: toPassPercentage(f.passMark),
+  passingMarks: toPassPercentage(f.passMark),
   attempts: f.attempts === 'Unlimited' ? 0 : Number.parseInt(f.attempts, 10) || 1,
   questionsShuffle: f.shuffle,
   showCorrectAnswer: f.showExplanations,
@@ -497,7 +507,9 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
         if (title) setName(title);
         setDescription(test.description || '');
         if (test.timeDuration) setTimeLimit(String(test.timeDuration));
-        if (test.passingMarks !== undefined && test.passingMarks !== null) setPassMark(String(test.passingMarks));
+        // Task 53: percentage when set; older tests stored the % in passingMarks
+        const savedPass = test.passingPercentage ?? test.passingMarks;
+        if (savedPass !== undefined && savedPass !== null) setPassMark(String(Math.round(Number(savedPass))));
         if (test.attempts !== undefined && test.attempts !== null) {
           setAttempts(Number(test.attempts) === 0 ? 'Unlimited' : String(test.attempts));
         }
