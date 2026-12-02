@@ -7,11 +7,6 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import { VIDEO_DONE_PERCENT } from '@learner/utils/swadhaarProgression';
 
 const PRIMARY = '#E6873C';
-/**
- * Largest step between two position readings that still counts as playback (seconds). Readings come every
- * ~0.25 s (file video timeupdate) or ~1 s (YouTube); anything larger is a seek and earns no watch time.
- */
-const MAX_PLAYBACK_STEP_SECONDS = 3;
 
 interface VideoBlobProps {
   name: string;
@@ -26,9 +21,8 @@ interface VideoBlobProps {
 }
 
 /**
- * Plays a file or YouTube video. The video is done once VIDEO_DONE_PERCENT (70%) of it has been watched by
- * real playback: watch time is counted per second of the video actually played, so forward seeks (skipping
- * ahead, dragging to the end) add nothing and can never complete it; re-watching a part does not count twice.
+ * Plays a file or YouTube video. Progress is the furthest point reached in the video: playing or skipping
+ * forward raises it, going back never lowers it. The video is done at VIDEO_DONE_PERCENT (70%).
  */
 export const VideoBlob: React.FC<VideoBlobProps> = ({
   name,
@@ -55,8 +49,8 @@ export const VideoBlob: React.FC<VideoBlobProps> = ({
   const completionTriggeredRef = useRef(isCompleted || false);
   const lastReportedProgressRef = useRef(initialProgress || 0);
   const durationRef = useRef<number>(0);
-  // Seconds of the video watched by playback (one entry per whole second)
-  const watchedSecondsRef = useRef<Set<number>>(new Set());
+  // Furthest position reached in the video (seconds); progress never goes below it
+  const furthestSecondRef = useRef(0);
   const seededRef = useRef(false);
   // Last position read while playing; null after a seek so the jump earns nothing
   const lastPositionRef = useRef<number | null>(null);
@@ -75,15 +69,12 @@ export const VideoBlob: React.FC<VideoBlobProps> = ({
     }
   }, [isCompleted]);
 
-  const totalSeconds = () => Math.max(1, Math.ceil(durationRef.current));
-
   /** Saved progress from an earlier session counts as the start of the video already watched. */
   const seedSavedProgress = useCallback((saved?: number) => {
     if (seededRef.current || !durationRef.current) return;
     seededRef.current = true;
     const pct = Math.min(100, Math.max(0, saved || 0));
-    const upTo = Math.floor((pct / 100) * totalSeconds());
-    for (let s = 0; s < upTo; s++) watchedSecondsRef.current.add(s);
+    furthestSecondRef.current = Math.max(furthestSecondRef.current, (pct / 100) * durationRef.current);
   }, []);
 
   useEffect(() => {
@@ -109,18 +100,17 @@ export const VideoBlob: React.FC<VideoBlobProps> = ({
     onCompleteRef.current();
   };
 
-  /** One position reading while the video plays: credits the seconds played since the last reading. */
+  /**
+   * One position reading (playing, paused or after a seek). Progress is the furthest point reached:
+   * moving forward (playing or skipping) raises it, going back never lowers it.
+   */
   const recordPosition = (currentTime: number) => {
     if (completionTriggeredRef.current || !durationRef.current) return;
-    const previous = lastPositionRef.current;
+    if (currentTime === undefined || currentTime === null || !isFinite(currentTime)) return;
     lastPositionRef.current = currentTime;
-    if (previous === null) return;
-    const step = currentTime - previous;
-    // Backward seek, pause or a jump ahead: no watch time
-    if (step <= 0 || step > MAX_PLAYBACK_STEP_SECONDS) return;
-    for (let s = Math.floor(previous); s < Math.floor(currentTime); s++) watchedSecondsRef.current.add(s);
+    furthestSecondRef.current = Math.max(furthestSecondRef.current, currentTime);
 
-    const percent = Math.min(100, (watchedSecondsRef.current.size / totalSeconds()) * 100);
+    const percent = Math.min(100, (furthestSecondRef.current / durationRef.current) * 100);
     setProgress((prev) => Math.max(prev, percent));
     if (percent >= lastReportedProgressRef.current + 2) {
       lastReportedProgressRef.current = percent;
@@ -163,26 +153,24 @@ export const VideoBlob: React.FC<VideoBlobProps> = ({
 
   const handleTimeUpdate = () => {
     const video = videoRef.current;
-    if (!video || seekingRef.current || video.paused) return;
+    if (!video || seekingRef.current) return;
     if (!durationRef.current) setDuration(video.duration);
     recordPosition(video.currentTime);
   };
 
   const handleSeeking = () => {
     seekingRef.current = true;
-    lastPositionRef.current = null;
   };
 
   const handleSeeked = () => {
     seekingRef.current = false;
-    // Playback continues from the new position; the jump itself is not watch time
-    lastPositionRef.current = videoRef.current ? videoRef.current.currentTime : null;
+    // A forward skip counts: the new position raises progress (going back does not lower it)
+    if (videoRef.current) recordPosition(videoRef.current.currentTime);
   };
 
   const handleVideoEnded = () => {
-    // Reaching the end completes only if enough was really watched (a seek to the end does not)
-    const percent = (watchedSecondsRef.current.size / totalSeconds()) * 100;
-    if (percent >= VIDEO_DONE_PERCENT) complete();
+    // Reaching the end (by playing or skipping) is 100%
+    if (durationRef.current) recordPosition(durationRef.current);
     lastPositionRef.current = null;
   };
 
@@ -203,12 +191,9 @@ export const VideoBlob: React.FC<VideoBlobProps> = ({
           if (data?.info === 0) handleVideoEnded();
         }
         if (data?.event === 'infoDelivery' && data?.info) {
-          const { currentTime, duration, playerState } = data.info;
+          const { currentTime, duration } = data.info;
           if (duration !== undefined && duration > 0) setDuration(duration);
-          if (playerState !== undefined && playerState !== 1) {
-            lastPositionRef.current = null;
-            return;
-          }
+          // Any reported position counts, playing or paused (a skip while paused too)
           if (currentTime !== undefined) recordPosition(currentTime);
         }
       } catch {

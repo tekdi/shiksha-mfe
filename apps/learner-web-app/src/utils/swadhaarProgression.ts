@@ -16,7 +16,7 @@
  * These rules are enforced in the app only; the LMS does not refuse a locked lesson.
  */
 
-/** A video counts as watched at this share of real playback (forward seeks do not count). */
+/** A video counts as watched once the furthest point reached is this share of it (skipping forward counts). */
 export const VIDEO_DONE_PERCENT = 70;
 /** Saved progress at or above this counts as done (existing progress keeps working). */
 export const ITEM_DONE_PERCENT = 70;
