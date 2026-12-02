@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Checkbox, CircularProgress, Radio, Typography } from '@mui/material';
+import { Box, Button, CircularProgress, Typography } from '@mui/material';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import RadioButtonCheckedIcon from '@mui/icons-material/RadioButtonChecked';
 import {
   updateSwadhaarAttemptProgress,
   fetchSwadhaarAttemptAnswers,
@@ -89,7 +91,10 @@ type TestMeta = ReturnType<typeof testMeta>;
 /** Passed when the score reaches the passing percentage of the total marks; null when that cannot be worked out. */
 const passedByPercent = (score: unknown, meta: TestMeta): boolean | null => {
   const value = Number(score);
-  if (!meta.total || !meta.passingPercent || score === undefined || score === null || Number.isNaN(value)) return null;
+  if (!meta.total || score === undefined || score === null || Number.isNaN(value)) return null;
+  // Every mark earned always passes, even when the pass mark is missing or the service reported F
+  if (value >= meta.total) return true;
+  if (!meta.passingPercent) return null;
   return (value / meta.total) * 100 >= meta.passingPercent;
 };
 
@@ -110,6 +115,7 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<any>(null);
+  const [currentQ, setCurrentQ] = useState(0);
   const openedAt = useRef(Date.now());
   // Attempt the answers are saved to: the learner's in-progress one, or one started once when the lesson opens
   const attemptIdRef = useRef<string | undefined>(undefined);
@@ -154,6 +160,7 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
     setQuestions(null);
     setAnswers({});
     setSubmitted(null);
+    setCurrentQ(0);
     setLoadError(null);
     attemptIdRef.current = undefined;
     setAttemptNote(null);
@@ -281,6 +288,7 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
         setAttemptNote('You have passed this assessment.');
         setLastScore(score !== undefined ? (total !== undefined ? `${score} / ${total}` : String(score)) : null);
         setReviewMode(true);
+        setSubmitted({ score, totalMarks: total, result: 'P', passed: true });
       } else {
         setSubmitted(failed ? { ...result, result: 'F', totalMarks: metaRef.current.total || result?.totalMarks } : result);
       }
@@ -347,6 +355,18 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
             {metaRef.current.passingPercent ? `You need ${metaRef.current.passingPercent}% to pass. ` : ''}Retake this assessment to unlock the next lesson.
           </Typography>
         )}
+        {!hasFailed(submitted) && !underReview && (
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setCurrentQ(0);
+              setSubmitted(null);
+            }}
+            sx={{ mt: 2, borderColor: PRIMARY, color: PRIMARY, textTransform: 'none', fontWeight: 700 }}
+          >
+            Review Answers
+          </Button>
+        )}
         {hasFailed(submitted) && !underReview && (
           <Button
             variant="contained"
@@ -363,57 +383,69 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
     );
   }
 
+  const q = questions[Math.min(currentQ, questions.length - 1)];
+  const isLast = currentQ >= questions.length - 1;
+  const answered = (answers[q.id] || []).length > 0;
+  const nextDisabled = !reviewMode && (!answered || (isLast && (!allAnswered || submitting)));
+
   return (
-    <Box sx={{ bgcolor: '#fff', p: 2 }}>
-      {title && <Typography sx={{ fontSize: 15, fontWeight: 700, color: '#1A1A1A', mb: 2 }}>{title}</Typography>}
+    <Box sx={{ bgcolor: '#fff', borderRadius: '16px', border: '1px solid #E5E7EB', p: 2 }}>
       {reviewMode && (
         <Typography sx={{ fontSize: 13, color: '#4B5563', mb: 2 }}>
           {attemptNote} Here are your answers.{lastScore ? ` Your score: ${lastScore}.` : ''}
         </Typography>
       )}
-      {questions.map((q, qIdx) => (
-        <Box key={q.id} sx={{ mb: 2.5 }}>
-          <Typography sx={{ fontSize: 14, fontWeight: 600, color: '#1A1A1A', mb: 1 }}>
-            {qIdx + 1}. {q.text}
-          </Typography>
-          {q.options.map((opt) => {
-            const selected = (answers[q.id] || []).includes(opt.id);
-            const Control = q.multiple ? Checkbox : Radio;
-            return (
-              <Box
-                key={opt.id}
-                onClick={() => !reviewMode && choose(q, opt.id)}
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  px: 1,
-                  py: 0.5,
-                  mb: 0.75,
-                  cursor: reviewMode ? 'default' : 'pointer',
-                  borderRadius: '8px',
-                  border: `1px solid ${selected ? PRIMARY : '#E5E7EB'}`,
-                  bgcolor: selected ? '#FFF7F0' : '#fff',
-                }}
-              >
-                <Control checked={selected} disabled={reviewMode} sx={{ color: '#9CA3AF', '&.Mui-checked': { color: PRIMARY } }} />
-                <Typography sx={{ fontSize: 13, color: '#1F2937' }}>{opt.text}</Typography>
+      <Typography sx={{ fontSize: 11, color: PRIMARY, fontWeight: 700, mb: 0.5 }}>
+        Quiz · Question {currentQ + 1} of {questions.length}
+      </Typography>
+      <Typography sx={{ fontWeight: 700, fontSize: 16, color: '#1F2937', mb: 2, lineHeight: 1.5 }}>{q.text}</Typography>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {q.options.map((opt, idx) => {
+          const selected = (answers[q.id] || []).includes(opt.id);
+          return (
+            <Box
+              key={opt.id}
+              onClick={() => !reviewMode && choose(q, opt.id)}
+              sx={{
+                display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.5,
+                border: `2px solid ${selected ? PRIMARY : '#aaa8a8ff'}`,
+                borderRadius: '12px', cursor: reviewMode ? 'default' : 'pointer',
+                bgcolor: selected ? 'rgba(230,135,60,0.05)' : '#fff', transition: 'all 0.2s',
+              }}
+            >
+              <Box sx={{ width: 32, height: 32, borderRadius: '8px', bgcolor: selected ? PRIMARY : '#E0E0E0', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Typography sx={{ fontSize: 14, fontWeight: 800, color: selected ? '#fff' : '#6B7280' }}>{String.fromCharCode(65 + idx)}</Typography>
               </Box>
-            );
-          })}
-        </Box>
-      ))}
-      {!reviewMode && submitError && <Typography sx={{ fontSize: 13, color: '#B91C1C', mb: 1 }}>{submitError}</Typography>}
-      {!reviewMode && (
-      <Button
-        variant="contained"
-        disabled={!allAnswered || submitting}
-        onClick={handleSubmit}
-        sx={{ bgcolor: PRIMARY, textTransform: 'none', fontWeight: 700, boxShadow: 'none' }}
-      >
-        {submitting ? 'Submitting…' : 'Submit'}
-      </Button>
-      )}
+              <Typography sx={{ fontSize: 14, color: '#374151', fontWeight: selected ? 700 : 500, flex: 1 }}>{opt.text}</Typography>
+              {selected ? <RadioButtonCheckedIcon sx={{ color: PRIMARY, fontSize: 24 }} /> : <RadioButtonUncheckedIcon sx={{ color: '#aaa8a8ff', fontSize: 24 }} />}
+            </Box>
+          );
+        })}
+      </Box>
+      {!reviewMode && submitError && <Typography sx={{ fontSize: 13, color: '#B91C1C', mt: 1 }}>{submitError}</Typography>}
+      <Box sx={{ display: 'flex', gap: 1.5, mt: 4 }}>
+        {currentQ > 0 && (
+          <Button
+            fullWidth variant="outlined" onClick={() => setCurrentQ((n) => n - 1)}
+            sx={{ borderColor: PRIMARY, color: PRIMARY, borderRadius: '12px', fontWeight: 800, textTransform: 'none', py: 1.8, fontSize: 15 }}
+          >
+            Previous
+          </Button>
+        )}
+        {!(reviewMode && isLast) && (
+          <Button
+            fullWidth variant="contained" disabled={nextDisabled}
+            onClick={() => (isLast ? handleSubmit() : setCurrentQ((n) => n + 1))}
+            sx={{
+              bgcolor: PRIMARY, color: '#fff', borderRadius: '12px', fontWeight: 800, textTransform: 'none', py: 1.8, fontSize: 15,
+              boxShadow: '0 4px 12px rgba(230,135,60,0.25)', '&:hover': { bgcolor: '#D1752D' },
+              '&.Mui-disabled': { bgcolor: '#F3F4F6', color: '#9CA3AF' },
+            }}
+          >
+            {isLast ? (submitting ? 'Submitting…' : 'Submit') : 'Next Question'}
+          </Button>
+        )}
+      </Box>
     </Box>
   );
 };
