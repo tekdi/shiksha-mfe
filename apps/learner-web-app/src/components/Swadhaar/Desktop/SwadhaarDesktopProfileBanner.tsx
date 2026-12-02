@@ -127,10 +127,14 @@ const SwadhaarDesktopProfileBanner: React.FC<SwadhaarDesktopProfileBannerProps> 
 
       {/* Level Chips */}
       <Box sx={{
-        display: 'flex', alignItems: 'center', gap: 3.5, flex: 1, overflowX: 'auto', justifyContent: 'flex-end', pl: 2,
-        '&::-webkit-scrollbar': { display: 'none' },
-        scrollbarWidth: 'none',
-        msOverflowStyle: 'none'
+        display: 'flex', alignItems: 'center', gap: 3.5, flex: 1, minWidth: 0, overflowX: 'auto', pl: 2, pb: 1,
+        // auto margin keeps chips right-aligned while still letting every chip be scrolled to
+        '& > :first-of-type': { ml: 'auto' },
+        scrollbarWidth: 'thin',
+        scrollbarColor: 'rgba(255,255,255,0.3) transparent',
+        '&::-webkit-scrollbar': { height: 6 },
+        '&::-webkit-scrollbar-thumb': { bgcolor: 'rgba(255,255,255,0.3)', borderRadius: 3 },
+        '&::-webkit-scrollbar-track': { bgcolor: 'transparent' },
       }}>
         {levels.map((level) => {
           const isCompleted = level.completionPercentage >= 70 && level.totalModules > 0 && level.completedModules >= level.totalModules;
@@ -138,7 +142,7 @@ const SwadhaarDesktopProfileBanner: React.FC<SwadhaarDesktopProfileBannerProps> 
           const perc = Math.round(level.completionPercentage);
 
           return (
-            <Box key={level.id} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 140 }}>
+            <Box key={level.id} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, width: 200, minWidth: 200, flexShrink: 0 }}>
               {/* Badge Icon */}
               <Box
                 sx={{
@@ -178,7 +182,7 @@ const SwadhaarDesktopProfileBanner: React.FC<SwadhaarDesktopProfileBannerProps> 
                     lineHeight: 1.2,
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
-                    maxWidth: 260,
+                    maxWidth: '100%',
                     textAlign: 'center',
                   }}
                 >
