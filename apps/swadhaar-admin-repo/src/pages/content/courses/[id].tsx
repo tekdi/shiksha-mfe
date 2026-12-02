@@ -38,12 +38,26 @@ import {
   updateCourseStatus,
   updateCourseDetails,
   deleteLmsLesson,
-  updateModule,
   updateLmsLesson,
   courseLanguageLabelKey,
-  createModule,
   createTextLesson,
+  deleteModule,
 } from '@/services/CourseService';
+import {
+  COURSE_ITEM_KINDS,
+  COURSE_ITEM_SECTION_TITLES,
+  CourseItemKind,
+  CourseItemMove,
+  applyCourseItemMoves,
+  createItemSection,
+  needsReorder,
+  orderedSections,
+  planCourseItemMoves,
+  readCourseItems,
+  regularSections,
+  saveSectionOrder,
+  setCourseItem,
+} from '@/utils/courseLevelItems';
 import CourseVersionsCard from '@/components/content/CourseVersionsCard';
 import { getCoursePathway } from '@/services/PathwayService';
 import LifecycleChip from '@/components/common/LifecycleChip';
@@ -218,34 +232,8 @@ const readLegacyObjectives = (course: CourseHierarchy | null): string[] => {
 const hasObjectivesBlock = (sections: CourseHierarchyChild[]): boolean =>
   sections.some((s) => (s.children || []).some((l) => String(l.subFormat || '').toLowerCase() === 'text.objectives'));
 
-const OBJECTIVES_SECTION_TITLE = 'Course Objectives';
-const MAX_SECTION_TITLE_ATTEMPTS = 5;
-
-/** Module titles are unique per course (deleted modules keep theirs): retry under a numbered title on 409 */
-const createFirstSection = async (courseId: string, baseTitle: string): Promise<string> => {
-  for (let attempt = 1; attempt <= MAX_SECTION_TITLE_ATTEMPTS + 1; attempt++) {
-    let title = baseTitle;
-    if (attempt > MAX_SECTION_TITLE_ATTEMPTS) title = `${baseTitle} ${Date.now().toString(36)}`;
-    else if (attempt > 1) title = `${baseTitle} ${attempt}`;
-    try {
-      const res = await createModule({
-        title,
-        alias: title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-        courseId,
-        description: `<p>${escapeHtml(baseTitle)}</p>`,
-        image: '/uploads/module/default.png',
-        ordering: 1,
-        status: 'published',
-      });
-      const moduleId = res?.result?.moduleId;
-      if (!moduleId) throw new Error('No module id returned.');
-      return moduleId;
-    } catch (err: any) {
-      if (err?.response?.status !== 409 || attempt > MAX_SECTION_TITLE_ATTEMPTS) throw err;
-    }
-  }
-  throw new Error('The section could not be created.');
-};
+/** Translation key of a course-level item, e.g. COURSE_ITEMS.OBJECTIVES */
+const itemKey = (kind: CourseItemKind, suffix = ''): string => `COURSE_ITEMS.${kind.toUpperCase()}${suffix}`;
 
 export default function CourseDetailsPage() {
   const router = useRouter();
@@ -328,6 +316,14 @@ export default function CourseDetailsPage() {
       const customSections = readCustomSections(courseId);
       const pendingCustom = pruneCustomSections(courseId, customSections, apiSections);
       setSections([...apiSections, ...pendingCustom]);
+      // Course-level items keep fixed places (Objectives first; Summary, FAQ, Assessment last): a section added
+      // later, e.g. at the end, is put back before them
+      const loadedItems = readCourseItems(data, apiSections);
+      if (needsReorder(apiSections, loadedItems)) {
+        saveSectionOrder(orderedSections(regularSections(apiSections, loadedItems), loadedItems))
+          .then((ordered) => setSections([...ordered, ...pendingCustom]))
+          .catch((err) => console.error('Failed to put the course-level items in place:', err));
+      }
     } catch (err) {
       console.error('Failed to load course hierarchy:', err);
       const customSections = readCustomSections(courseId);
@@ -368,16 +364,21 @@ export default function CourseDetailsPage() {
     }
   };
 
-  // Move a section (module) up or down: PATCH /lms-service/v1/modules/:moduleId { ordering }
+  // Course-level items (Objectives, Summary, FAQ, Assessment) and the course's other sections
+  const courseItems = readCourseItems(course, sections);
+  const otherSections = regularSections(sections, courseItems);
+
+  // Move a section up or down among the other sections; course-level items keep their places
+  // PATCH /lms-service/v1/modules/:moduleId { ordering }
   const handleMoveSection = (index: number, direction: 'up' | 'down') => {
-    const moved = swapItems(sections, index, direction);
+    const moved = swapItems(otherSections, index, direction);
     if (!moved || reordering) return;
-    runReorder(moved, () =>
-      saveOrdering(moved, (s) => s.moduleId, (id, ordering) => updateModule(id, { ordering }))
-    );
+    const full = orderedSections(moved, courseItems);
+    runReorder(full, () => saveSectionOrder(full));
   };
 
   // Move a lesson inside its section: PATCH /lms-service/v1/lessons/:lessonId { ordering }
+  // sectionIndex is the section's place in `sections`
   const handleMoveLesson = (sectionIndex: number, lessonIndex: number, direction: 'up' | 'down') => {
     const moved = swapItems(sections[sectionIndex]?.children || [], lessonIndex, direction);
     if (!moved || reordering) return;
@@ -395,7 +396,7 @@ export default function CourseDetailsPage() {
     if (!courseId || objectives.length === 0 || addingObjectives) return;
     setAddingObjectives(true);
     try {
-      const moduleId = await createFirstSection(courseId, OBJECTIVES_SECTION_TITLE);
+      const moduleId = await createItemSection(courseId, COURSE_ITEM_SECTION_TITLES.objectives, 1, 'published');
       await createTextLesson({
         courseId,
         moduleId,
@@ -405,9 +406,8 @@ export default function CourseDetailsPage() {
         subFormat: 'text.objectives',
         status: 'published',
       });
-      await Promise.all(
-        sections.map((s, i) => (isLmsId(s.moduleId) ? updateModule(s.moduleId, { ordering: i + 2 }) : null))
-      );
+      // It becomes the course-level Objectives item, which is always first
+      await setCourseItem(courseId, 'objectives', moduleId);
       setToastSeverity('success');
       setToastMessage(t('SECTION_BLOCKS.OBJECTIVES_SECTION_ADDED'));
     } catch (err: any) {
@@ -514,8 +514,65 @@ export default function CourseDetailsPage() {
     }
   };
 
-  const handleDeleteSection = (secId: string) => {
-    setSections(sections.filter((s) => s.identifier !== secId));
+  // Section (or course-level item) awaiting delete confirmation; the LMS archives it with its lessons
+  const [sectionToDelete, setSectionToDelete] = useState<{ id: string; name: string; kind?: CourseItemKind } | null>(
+    null
+  );
+  const [deletingSection, setDeletingSection] = useState(false);
+
+  const handleDeleteSection = (section: CourseHierarchyChild, kind?: CourseItemKind) => {
+    setSectionToDelete({ id: (section as any).moduleId || section.identifier, name: section.name, kind });
+  };
+
+  const handleConfirmDeleteSection = async () => {
+    if (!sectionToDelete) return;
+    const target = sectionToDelete;
+    setDeletingSection(true);
+    try {
+      if (isLmsId(target.id)) await deleteModule(target.id, localStorage.getItem('userId') || '');
+      if (target.kind) await setCourseItem(courseId, target.kind, null);
+      setToastSeverity('success');
+      setToastMessage(t('COURSE_ITEMS.SECTION_DELETED', { name: target.name }));
+      setSectionToDelete(null);
+    } catch (err: any) {
+      setToastSeverity('error');
+      setToastMessage(err?.response?.data?.params?.errmsg || err?.message || t('COURSE_ITEMS.SECTION_DELETE_ERROR'));
+    } finally {
+      setDeletingSection(false);
+      fetchHierarchy();
+    }
+  };
+
+  // Objectives / Summary / FAQ open the section editor with that one block; the Assessment opens the builder
+  const handleAddCourseItem = (kind: CourseItemKind) => {
+    if (kind === 'assessment') {
+      router.push({ pathname: '/content/create-assessment', query: { courseId: id, courseItem: 'assessment' } });
+      return;
+    }
+    const basePath = router.asPath.startsWith('/courses') ? '/courses' : '/content/courses';
+    router.push(`${basePath}/${courseId}/sections/create?courseItem=${kind}`);
+  };
+
+  // Objectives / Summary / FAQ / Assessment blocks found in sections, offered as course-level items
+  const plannedMoves: CourseItemMove[] = loading ? [] : planCourseItemMoves(sections, courseItems);
+  const [movesDialogOpen, setMovesDialogOpen] = useState(false);
+  const [applyingMoves, setApplyingMoves] = useState(false);
+
+  const handleApplyMoves = async () => {
+    setApplyingMoves(true);
+    try {
+      await applyCourseItemMoves(courseId, plannedMoves);
+      setToastSeverity('success');
+      setToastMessage(t('COURSE_ITEMS.MOVED'));
+      setMovesDialogOpen(false);
+    } catch (err: any) {
+      console.error('Failed to move blocks into course-level items:', err);
+      setToastSeverity('error');
+      setToastMessage(err?.response?.data?.params?.errmsg || err?.message || t('COURSE_ITEMS.MOVE_ERROR'));
+    } finally {
+      setApplyingMoves(false);
+      fetchHierarchy();
+    }
   };
 
   const parsedName = parseCourseName(course?.name || '');
@@ -559,7 +616,7 @@ export default function CourseDetailsPage() {
       );
     }
 
-    if (sections.length === 0) {
+    if (otherSections.length === 0) {
       return (
         <Paper elevation={0} sx={{ ...CARD_SX, p: 4, textAlign: 'center' }}>
           <Typography variant="body1" sx={{ color: NEUTRAL.muted }}>
@@ -571,8 +628,9 @@ export default function CourseDetailsPage() {
 
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {sections.map((section, idx) => {
+        {otherSections.map((section, idx) => {
           const isExpanded = expandedSection === section.identifier;
+          const sectionIndex = sections.indexOf(section);
           const childUnits = section.children || [];
 
           return (
@@ -598,7 +656,7 @@ export default function CourseDetailsPage() {
                 <IconButton
                   size="small"
                   aria-label={t('COURSES.DETAIL.MOVE_SECTION_DOWN', { position: idx + 1 })}
-                  disabled={idx === sections.length - 1 || reordering}
+                  disabled={idx === otherSections.length - 1 || reordering}
                   onClick={() => handleMoveSection(idx, 'down')}
                   sx={REORDER_BUTTON_SX}
                 >
@@ -672,7 +730,7 @@ export default function CourseDetailsPage() {
                         aria-label={t('COMMON.DELETE')}
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleDeleteSection(section.identifier);
+                          handleDeleteSection(section);
                         }}
                         sx={{
                           color: '#BA1A1A',
@@ -750,7 +808,7 @@ export default function CourseDetailsPage() {
                                     size="small"
                                     aria-label={t('COURSES.DETAIL.MOVE_LESSON_UP', 'Move lesson up')}
                                     disabled={uIdx === 0 || reordering}
-                                    onClick={() => handleMoveLesson(idx, uIdx, 'up')}
+                                    onClick={() => handleMoveLesson(sectionIndex, uIdx, 'up')}
                                     sx={REORDER_BUTTON_SX}
                                   >
                                     <KeyboardArrowUpIcon sx={{ fontSize: 16 }} />
@@ -759,7 +817,7 @@ export default function CourseDetailsPage() {
                                     size="small"
                                     aria-label={t('COURSES.DETAIL.MOVE_LESSON_DOWN', 'Move lesson down')}
                                     disabled={uIdx === childUnits.length - 1 || reordering}
-                                    onClick={() => handleMoveLesson(idx, uIdx, 'down')}
+                                    onClick={() => handleMoveLesson(sectionIndex, uIdx, 'down')}
                                     sx={REORDER_BUTTON_SX}
                                   >
                                     <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />
@@ -959,7 +1017,7 @@ export default function CourseDetailsPage() {
           </Box>
 
           {/* Old course objectives (course details) that are not an Objectives block yet */}
-          {!loading && readLegacyObjectives(course).length > 0 && !hasObjectivesBlock(sections) && (
+          {!loading && readLegacyObjectives(course).length > 0 && !hasObjectivesBlock(sections) && !courseItems.objectives && (
             <Alert
               severity="info"
               sx={{ mb: 2, alignItems: 'center' }}
@@ -990,24 +1048,85 @@ export default function CourseDetailsPage() {
             </Typography>
           </Box>
 
+          {/* Objectives / Summary / FAQ / Assessment blocks still inside sections */}
+          {plannedMoves.length > 0 && (
+            <Alert
+              severity="info"
+              sx={{ mb: 2, alignItems: 'center' }}
+              action={
+                <CommonButton
+                  variant="outlined"
+                  size="small"
+                  onClick={() => setMovesDialogOpen(true)}
+                  sx={{ ...SMALL_OUTLINED_BUTTON_SX, whiteSpace: 'nowrap' }}
+                >
+                  {t('COURSE_ITEMS.MOVE_BUTTON')}
+                </CommonButton>
+              }
+            >
+              {t('COURSE_ITEMS.MOVE_NOTICE', {
+                items: plannedMoves.map((m) => t(itemKey(m.kind))).join(', '),
+              })}
+            </Alert>
+          )}
+
+          {/* One of each per course, in fixed places for learners: Objectives first; Summary, FAQ, Assessment last */}
           <Paper elevation={0} sx={CARD_SX}>
-            {/* Assessment: creates the assessment, then a new last section named after it holding one Assessment
-                block (a test lesson). The section can be moved like any other; Objectives, Summary and FAQs are
-                blocks inside sections. */}
-            <Box sx={COURSE_ITEM_ROW_SX}>
-              <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0, flex: '1 1 260px' }}>
-                <strong style={{ fontWeight: 600 }}>{t('COURSES.DETAIL.ASSESSMENT')}</strong>
-                <span style={{ color: NEUTRAL.muted }}>· {t('SECTION_BLOCKS.ASSESSMENT_SECTION_INFO')}</span>
-              </Typography>
-              <CommonButton
-                variant="outlined"
-                size="small"
-                sx={{ ...SMALL_OUTLINED_BUTTON_SX, py: 0.4 }}
-                onClick={() => router.push({ pathname: '/content/create-assessment', query: { courseId: id } })}
-              >
-                {t('SECTION_BLOCKS.ADD_ASSESSMENT_SECTION')}
-              </CommonButton>
-            </Box>
+            {COURSE_ITEM_KINDS.map((kind, kIdx) => {
+              const section = courseItems[kind];
+              return (
+                <Box
+                  key={kind}
+                  sx={{ ...COURSE_ITEM_ROW_SX, borderTop: kIdx > 0 ? `1px solid ${NEUTRAL.divider}` : 'none' }}
+                >
+                  <Box sx={{ minWidth: 0, flex: '1 1 260px' }}>
+                    <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <strong style={{ fontWeight: 600 }}>{t(itemKey(kind))}</strong>
+                      <span style={{ color: NEUTRAL.muted }}>· {t(itemKey(kind, '_PLACE'))}</span>
+                    </Typography>
+                    <Typography sx={{ fontSize: '12px', color: NEUTRAL.muted, mt: 0.3 }}>
+                      {section
+                        ? `${section.name}${section.status === 'unpublished' ? ` · ${t('COURSE_ITEMS.NOT_PUBLISHED')}` : ''} · ${getSectionSummary(section, t)}`
+                        : t('COURSE_ITEMS.NOT_ADDED')}
+                    </Typography>
+                  </Box>
+                  {section ? (
+                    <Box sx={{ display: 'flex', gap: 0.5 }}>
+                      <Tooltip title={t('COURSES.DETAIL.EDIT_CONTENT')}>
+                        <IconButton
+                          size="small"
+                          aria-label={t('COURSES.DETAIL.EDIT_CONTENT')}
+                          onClick={() => handleEditSection(section)}
+                          sx={{ color: NEUTRAL.muted, '&:hover': { color: 'primary.main' } }}
+                        >
+                          <EditOutlinedIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title={t('COMMON.DELETE')}>
+                        <IconButton
+                          size="small"
+                          aria-label={t('COMMON.DELETE')}
+                          onClick={() => handleDeleteSection(section, kind)}
+                          sx={{ color: '#BA1A1A', '&:hover': { backgroundColor: '#FEE2E2' } }}
+                        >
+                          <DeleteOutlineIcon sx={{ fontSize: 18 }} />
+                        </IconButton>
+                      </Tooltip>
+                    </Box>
+                  ) : (
+                    <CommonButton
+                      variant="outlined"
+                      size="small"
+                      sx={{ ...SMALL_OUTLINED_BUTTON_SX, py: 0.4 }}
+                      disabled={!isLmsId(courseId)}
+                      onClick={() => handleAddCourseItem(kind)}
+                    >
+                      {t(itemKey(kind, '_ADD'))}
+                    </CommonButton>
+                  )}
+                </Box>
+              );
+            })}
           </Paper>
         </Grid>
 
@@ -1104,6 +1223,49 @@ export default function CourseDetailsPage() {
           </Box>
         </Grid>
       </Grid>
+
+      {/* Delete section / course-level item confirmation */}
+      <CommonDialog
+        open={Boolean(sectionToDelete)}
+        onClose={() => !deletingSection && setSectionToDelete(null)}
+        title={t('COMMON.CONFIRM_DELETE', 'Confirm Delete')}
+        onConfirm={handleConfirmDeleteSection}
+        confirmLabel={t('COMMON.DELETE')}
+        loading={deletingSection}
+        maxWidth="xs"
+      >
+        <Typography variant="body2">{t('COURSE_ITEMS.DELETE_SECTION_CONFIRM', { name: sectionToDelete?.name })}</Typography>
+      </CommonDialog>
+
+      {/* Move Objectives / Summary / FAQ / Assessment blocks into course-level items */}
+      <CommonDialog
+        open={movesDialogOpen}
+        onClose={() => !applyingMoves && setMovesDialogOpen(false)}
+        title={t('COURSE_ITEMS.MOVE_TITLE')}
+        onConfirm={handleApplyMoves}
+        confirmLabel={t('COURSE_ITEMS.MOVE_BUTTON')}
+        loading={applyingMoves}
+        maxWidth="sm"
+      >
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          {plannedMoves.map((m) => (
+            <Typography key={m.kind} variant="body2">
+              <strong>{t(itemKey(m.kind))}</strong>
+              {': '}
+              {m.newSection
+                ? t('COURSE_ITEMS.MOVE_NEW', {
+                    blocks: m.lessons.map((l) => l.name).join(', '),
+                    from: m.fromSection.name,
+                    to: COURSE_ITEM_SECTION_TITLES[m.kind],
+                  })
+                : t('COURSE_ITEMS.MOVE_KEEP', { section: m.fromSection.name })}
+            </Typography>
+          ))}
+          <Typography variant="body2" sx={{ color: NEUTRAL.muted, mt: 1 }}>
+            {t('COURSE_ITEMS.MOVE_NOTE')}
+          </Typography>
+        </Box>
+      </CommonDialog>
 
       {/* Delete lesson confirmation */}
       <CommonDialog
