@@ -11,8 +11,10 @@ import {
   TextField,
   InputAdornment,
   Alert,
+  Snackbar,
 } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
@@ -36,6 +38,7 @@ import {
   CourseLanguageCode
 } from '@/services/CourseService';
 import CourseLanguageTags from '@/components/content/CourseLanguageTags';
+import DeleteCourseDialog from '@/components/content/DeleteCourseDialog';
 
 type StatusTab = 'all' | 'published' | 'draft';
 
@@ -108,6 +111,10 @@ export default function CoursesPage() {
   // Server Pagination
   const [page, setPage] = useState<number>(0);
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
+
+  // Course awaiting delete confirmation, and the message after deleting
+  const [courseToDelete, setCourseToDelete] = useState<{ id: string; title: string } | null>(null);
+  const [deletedMessage, setDeletedMessage] = useState<string | null>(null);
 
   // Debounce search input
   useEffect(() => {
@@ -331,6 +338,21 @@ export default function CoursesPage() {
                 <EditOutlinedIcon sx={{ fontSize: 16 }} />
               </IconButton>
             </Tooltip>
+
+            <Tooltip title={t('COURSE_DELETE.ACTION')}>
+              <IconButton
+                size="small"
+                aria-label={t('COURSE_DELETE.ACTION')}
+                onClick={() => setCourseToDelete({ id: row.identifier, title: row.title || row.name || '' })}
+                sx={{
+                  ...ROW_ICON_BUTTON_SX,
+                  color: '#BA1A1A',
+                  '&:hover': { backgroundColor: '#FEE2E2', borderColor: '#BA1A1A' },
+                }}
+              >
+                <DeleteOutlineIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
           </Box>
         ),
       },
@@ -488,6 +510,26 @@ export default function CoursesPage() {
           setPage(0);
         }}
       />
+
+      <DeleteCourseDialog
+        course={courseToDelete}
+        onClose={() => setCourseToDelete(null)}
+        onDeleted={(title) => {
+          setCourseToDelete(null);
+          setDeletedMessage(t('COURSE_DELETE.DONE', { name: title }));
+          fetchCourses();
+        }}
+      />
+      <Snackbar
+        open={Boolean(deletedMessage)}
+        autoHideDuration={4000}
+        onClose={() => setDeletedMessage(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+      >
+        <Alert severity="success" onClose={() => setDeletedMessage(null)} sx={{ width: '100%' }}>
+          {deletedMessage}
+        </Alert>
+      </Snackbar>
 
       {/* Prototype Footer Note */}
       <Box sx={{ mt: 1.5, px: 0.5 }}>
