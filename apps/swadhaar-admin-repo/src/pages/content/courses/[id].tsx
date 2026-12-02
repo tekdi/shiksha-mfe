@@ -66,6 +66,7 @@ import CommonButton from '@/components/common/CommonButton';
 import { toLessonPreview } from '@/components/content/CoursePreviewDialog';
 import CommonDialog from '@/components/common/CommonDialog';
 import CommonTextField from '@/components/common/CommonTextField';
+import DeleteCourseDialog from '@/components/content/DeleteCourseDialog';
 import { BRAND, NEUTRAL } from '@/styles/customTheme';
 
 const CARD_SX = {
@@ -266,6 +267,9 @@ export default function CourseDetailsPage() {
   // Action Loading for Save & Publish buttons
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [actionType, setActionType] = useState<'draft' | 'published' | null>(null);
+
+  // Delete course: takes it out of its learning path and groups, withdraws its learners, then deletes it
+  const [deleteCourseOpen, setDeleteCourseOpen] = useState(false);
 
   // Learning path this course belongs to (params.pathwayId)
   const [coursePath, setCoursePath] = useState<{ id: string; name: string; step: number; total: number } | null>(null);
@@ -965,7 +969,17 @@ export default function CourseDetailsPage() {
         </Box>
 
         {/* Action Buttons: Edit, Preview, Save (draft), Publish Changes (published) */}
-        <Box sx={{ display: 'flex', gap: 1.2, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1.2, alignItems: 'center', flexWrap: 'wrap' }}>
+          {isLmsId(courseId) && (
+            <CommonButton
+              variant="outlined"
+              startIcon={<DeleteOutlineIcon fontSize="small" />}
+              onClick={() => setDeleteCourseOpen(true)}
+              sx={{ color: '#BA1A1A', borderColor: '#F3B4B4', '&:hover': { backgroundColor: '#FEE2E2', borderColor: '#BA1A1A' } }}
+            >
+              {t('COURSE_DELETE.ACTION')}
+            </CommonButton>
+          )}
           <CommonButton variant="outlined" onClick={() => setIsEditModalOpen(true)}>
             {t('COURSES.EDIT_DETAILS')}
           </CommonButton>
@@ -1223,6 +1237,15 @@ export default function CourseDetailsPage() {
           </Box>
         </Grid>
       </Grid>
+
+      <DeleteCourseDialog
+        course={deleteCourseOpen ? { id: courseId, title: course?.title || course?.name || '' } : null}
+        onClose={() => setDeleteCourseOpen(false)}
+        onDeleted={() => {
+          setDeleteCourseOpen(false);
+          router.push(router.asPath.startsWith('/courses') ? '/courses' : '/content/courses');
+        }}
+      />
 
       {/* Delete section / course-level item confirmation */}
       <CommonDialog

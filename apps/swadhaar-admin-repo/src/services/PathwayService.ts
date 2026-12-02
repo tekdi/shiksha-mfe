@@ -1,5 +1,5 @@
 import { API_ENDPOINTS } from '@/utils/API/APIEndpoints';
-import { get, post, patch } from './RestClient';
+import { get, post, patch, deleteApi } from './RestClient';
 import { getServiceHeaders } from '@/utils/API/serviceHeaders';
 import { getCourseList } from './CourseService';
 import { getCohortLearnerIds } from './CohortService';
@@ -416,6 +416,88 @@ export const removePathFromUser = async (pathwayId: string, userId: string): Pro
   return true;
 };
 
+
+const ENROLLMENT_PAGE_SIZE = 500;
+const WITHDRAW_BATCH = 1000;
+
+/** Learners with an active enrollment in a course: GET /lms-service/v1/enrollments?courseId=&status=published */
+export const getCourseLearnerIds = async (courseId: string): Promise<string[]> => {
+  const headers = getServiceHeaders();
+  const ids = new Set<string>();
+  for (let page = 1; page <= 100; page++) {
+    const query = new URLSearchParams({
+      courseId,
+      status: 'published',
+      page: String(page),
+      limit: String(ENROLLMENT_PAGE_SIZE),
+    });
+    const response = await get(`${API_ENDPOINTS.lmsEnrollmentCreate}?${query.toString()}`, headers);
+    const result = response?.data?.result ?? response?.data ?? {};
+    const rows: any[] = result.enrollments || [];
+    rows.forEach((row) => (row.userId || row.learnerId) && ids.add(row.userId || row.learnerId));
+    if (rows.length < ENROLLMENT_PAGE_SIZE) break;
+  }
+  return Array.from(ids);
+};
+
+/** What deleting a course takes it away from, shown to the admin before confirming */
+export interface CourseDeleteImpact {
+  pathway: { id: string; name: string } | null;
+  groupIds: string[];
+  /** Individually assigned users recorded on the course */
+  userIds: string[];
+  /** Everyone enrolled now, through a path, a group or individually */
+  learnerIds: string[];
+}
+
+export const getCourseDeleteImpact = async (courseId: string): Promise<CourseDeleteImpact> => {
+  const current = await get(`${API_ENDPOINTS.lmsCourses}/${courseId}`, getServiceHeaders());
+  const params = current?.data?.result?.params || {};
+  const pathwayId: string | undefined = params.pathwayId;
+  const [pathway, learnerIds] = await Promise.all([
+    pathwayId ? getPathwayById(pathwayId).catch(() => null) : Promise.resolve(null),
+    getCourseLearnerIds(courseId),
+  ]);
+  const groupIds = Array.from(
+    new Set([params.cohortId, ...(params.enrolledCohortIds || [])].filter(Boolean) as string[])
+  );
+  return {
+    pathway: pathwayId ? { id: pathwayId, name: pathway?.name || 'Learning path' } : null,
+    groupIds,
+    userIds: params.enrolledUserIds || [],
+    learnerIds,
+  };
+};
+
+/**
+ * Deletes a course everywhere it is used:
+ * 1. takes it out of its learning path and groups (params.pathwayId, certificateTemplateId, cohortId,
+ *    enrolledCohortIds and enrolledUserIds are removed, so it no longer shows in the path or the groups and new
+ *    group members are not enrolled in it);
+ * 2. withdraws every enrolled learner, so it leaves their course list (POST enrollments/withdraw);
+ * 3. deletes the course: DELETE /lms-service/v1/courses/:courseId (the LMS archives it with its sections and lessons).
+ * The other courses of the path and the groups themselves are not changed.
+ */
+export const deleteCourseEverywhere = async (courseId: string, learnerIds?: string[]): Promise<void> => {
+  const learners = learnerIds ?? (await getCourseLearnerIds(courseId));
+  await patchCourseParams(courseId, (params) => {
+    const {
+      pathwayId: _pathwayId,
+      certificateTemplateId: _templateId,
+      cohortId: _cohortId,
+      enrolledCohortIds: _groups,
+      enrolledUserIds: _users,
+      ...rest
+    } = params;
+    return rest;
+  });
+  for (let i = 0; i < learners.length; i += WITHDRAW_BATCH) {
+    await withdrawLearnersFromCourses(learners.slice(i, i + WITHDRAW_BATCH), [courseId]);
+  }
+  const adminId = (typeof window !== 'undefined' ? localStorage.getItem('userId') : null) || '';
+  const query = adminId ? `?userId=${encodeURIComponent(adminId)}` : '';
+  await deleteApi(`${API_ENDPOINTS.lmsCourses}/${courseId}${query}`, undefined, getServiceHeaders());
+};
 
 /** Id of a pathway returned by create/update */
 export const pathwayIdFromResponse = (res: any): string =>

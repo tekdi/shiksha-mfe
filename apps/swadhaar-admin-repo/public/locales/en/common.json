@@ -1974,5 +1974,20 @@
     "DELETE_SECTION_CONFIRM": "Delete '{{name}}' and its lessons? Learners will no longer see it.",
     "SECTION_DELETED": "'{{name}}' deleted",
     "SECTION_DELETE_ERROR": "Could not delete the section."
+  },
+  "COURSE_DELETE": {
+    "ACTION": "Delete course",
+    "TITLE": "Delete course?",
+    "CONFIRM": "Delete course",
+    "BODY": "'{{name}}' will be deleted with all its sections and lessons.",
+    "CHECKING": "Checking where this course is used…",
+    "FROM_PATH": "It is removed from the learning path '{{name}}'.",
+    "FROM_GROUPS": "It is removed from {{count}} group(s); new group members will not get it.",
+    "LEARNERS": "{{count}} enrolled learner(s) lose access to it. Their progress records are kept.",
+    "NOT_USED": "It is not in any learning path or group, and no learner is enrolled.",
+    "NOTE": "The other courses of the learning path and the groups themselves are not changed.",
+    "DONE": "'{{name}}' deleted",
+    "ERROR": "Could not delete the course. Please try again.",
+    "IMPACT_ERROR": "Could not check where this course is used. Close and try again."
   }
 }
