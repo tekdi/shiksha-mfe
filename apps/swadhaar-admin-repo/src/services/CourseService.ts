@@ -65,6 +65,10 @@ export interface CourseSearchResponse {
 
 export interface CourseHierarchyChild {
   identifier: string;
+  /** Sub-sections (1.a, 1.b…) of a section, in order; only sections have them */
+  subSections?: CourseHierarchyChild[];
+  /** The section a sub-section belongs to */
+  parentId?: string | null;
   name: string;
   mimeType?: string;
   primaryCategory?: string;
@@ -425,12 +429,16 @@ export const getCourseHierarchy = async (courseId: string): Promise<CourseHierar
     const parsed = parseCourseName(title);
     const byOrdering = (a: any, b: any) => (a.ordering ?? Number.MAX_SAFE_INTEGER) - (b.ordering ?? Number.MAX_SAFE_INTEGER);
     // The service does not return modules and lessons in their saved order, so they are sorted by `ordering` here
-    const rawModules = [...(result.modules || [])]
-      .sort(byOrdering)
-      .map((mod: any) => ({ ...mod, lessons: [...(mod.lessons || [])].sort(byOrdering) }));
+    // Sub-sections (sub-modules, ordering counted within their section) are sorted the same way
+    const sortModule = (mod: any): any => ({
+      ...mod,
+      lessons: [...(mod.lessons || [])].sort(byOrdering),
+      submodules: [...(mod.submodules || [])].sort(byOrdering).map(sortModule),
+    });
+    const rawModules = [...(result.modules || [])].sort(byOrdering).map(sortModule);
 
-    // Map modules into sections format expected by CourseDetailsPage
-    const mappedChildren: CourseHierarchyChild[] = rawModules.map((mod: any, mIdx: number) => {
+    // Map modules into sections format expected by CourseDetailsPage; a section's sub-sections are in subSections
+    const mapModule = (mod: any, mIdx: number): CourseHierarchyChild => {
       const lessons = mod.lessons || [];
       const childUnits: CourseHierarchyChild[] = lessons.map((l: any, lIdx: number) => ({
         identifier: l.lessonId || `lesson-${mIdx}-${lIdx}`,
@@ -453,6 +461,7 @@ export const getCourseHierarchy = async (courseId: string): Promise<CourseHierar
       return {
         identifier: mod.moduleId || `module-${mIdx}`,
         moduleId: mod.moduleId,
+        parentId: mod.parentId || null,
         name: mod.title || `Module ${mIdx + 1}`,
         description: mod.description,
         primaryCategory: 'Course Unit',
@@ -460,8 +469,10 @@ export const getCourseHierarchy = async (courseId: string): Promise<CourseHierar
         status: mod.status || 'published',
         duration: null,
         children: childUnits,
+        subSections: (mod.submodules || []).map(mapModule),
       };
-    });
+    };
+    const mappedChildren: CourseHierarchyChild[] = rawModules.map(mapModule);
 
     return {
       ...result,
@@ -476,7 +487,11 @@ export const getCourseHierarchy = async (courseId: string): Promise<CourseHierar
       modules: rawModules,
       children: mappedChildren,
       moduleCount: rawModules.length,
-      leafNodesCount: mappedChildren.reduce((acc, sec) => acc + (sec.children?.length || 0), 0),
+      leafNodesCount: mappedChildren.reduce(
+        (acc, sec) =>
+          acc + (sec.children?.length || 0) + (sec.subSections || []).reduce((n: number, s: any) => n + (s.children?.length || 0), 0),
+        0
+      ),
       lastUpdatedOn: result.updatedAt || result.createdAt,
     };
   } catch (error) {

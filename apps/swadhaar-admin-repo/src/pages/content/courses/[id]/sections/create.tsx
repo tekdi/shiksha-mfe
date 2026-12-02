@@ -54,6 +54,7 @@ import VideoLessonForm from '@/components/content/VideoLessonForm';
 import PdfLessonForm from '@/components/content/PdfLessonForm';
 import type { CreatedLessonItem } from '@/components/content/ContentFormParts';
 import useFormDraft from '@/hooks/useFormDraft';
+import { sectionNumberOf, subSectionPrefix } from '@/utils/subSections';
 import {
   COURSE_ITEM_SECTION_TITLES,
   CourseItemKind,
@@ -378,8 +379,18 @@ const getEditModuleState = (targetModule: any) => {
   };
 };
 
-const findTargetModule = (rawModules: any[], moduleId: unknown): any =>
-  moduleId ? rawModules.find((m: any) => m.moduleId === moduleId || m.id === moduleId) : null;
+const findTargetModule = (rawModules: any[], moduleId: unknown): any => {
+  if (!moduleId) return null;
+  const matches = (m: any) => m.moduleId === moduleId || m.id === moduleId;
+  // A sub-section is found inside its section
+  return rawModules.find(matches) || rawModules.flatMap((m: any) => m.submodules || []).find(matches) || null;
+};
+
+/** Where a sub-section sits: its section and its ordering within it (null for a top-level section) */
+export interface SubSectionPlacement {
+  parentId: string;
+  ordering: number;
+}
 
 const createVideoItems = (selected: ContentMediaItem[], stamp: number): VideoItem[] =>
   selected.map((v) => ({
@@ -646,6 +657,7 @@ interface HierarchySetters {
   setTitle: (title: string) => void;
   setDuration: (duration: string) => void;
   attachedLessonIds: { current: Set<string> };
+  placement: { current: SubSectionPlacement | null };
 }
 
 const COURSE_ITEM_BLOCK_TYPES: Record<CourseItemKind, SectionBlockType> = {
@@ -673,10 +685,23 @@ const applyCourseHierarchy = (
   data: CourseHierarchy,
   moduleId: unknown,
   setters: HierarchySetters,
-  courseItem: CourseItemKind | null = null
+  courseItem: CourseItemKind | null = null,
+  newParentId: string | null = null
 ) => {
   setters.setCourse(data);
   const rawModules = data.modules || [];
+  setters.placement.current = null;
+
+  // "Add sub-section" under a section: a new sub-module after the section's existing sub-sections
+  const newParent = newParentId ? rawModules.find((m: any) => m.moduleId === newParentId) : null;
+  if (newParent && !findTargetModule(rawModules, moduleId)) {
+    const siblings = newParent.submodules || [];
+    setters.placement.current = { parentId: newParent.moduleId, ordering: siblings.length + 1 };
+    setters.setSectionPrefix(subSectionPrefix(sectionNumberOf(data, newParent.moduleId), siblings.length));
+    setters.setTitle('');
+    setters.setDuration('');
+    return;
+  }
   if (courseItem && !findTargetModule(rawModules, moduleId)) {
     setters.setBlocks([courseItemBlock(courseItem)]);
     setters.setTitle(COURSE_ITEM_SECTION_TITLES[courseItem]);
@@ -705,6 +730,13 @@ const applyCourseHierarchy = (
   setters.setTitle(editState.title);
   setters.setDuration(editState.duration);
   setters.setSectionPrefix(editState.sectionPrefix);
+  // Editing a sub-section: it keeps its section and its place there
+  const parent = targetModule.parentId ? rawModules.find((m: any) => m.moduleId === targetModule.parentId) : null;
+  if (parent) {
+    const index = (parent.submodules || []).findIndex((s: any) => s.moduleId === targetModule.moduleId);
+    setters.placement.current = { parentId: parent.moduleId, ordering: targetModule.ordering || index + 1 };
+    setters.setSectionPrefix(subSectionPrefix(sectionNumberOf(data, parent.moduleId), Math.max(index, 0)));
+  }
   setters.attachedLessonIds.current = editState.lessonIds;
   if (editState.blocks.length > 0) {
     setters.setBlocks(editState.blocks);
@@ -783,6 +815,8 @@ interface SaveContext {
   course: CourseHierarchy | null;
   editingModuleId: string;
   attachedLessonIds: Set<string>;
+  /** Set for a sub-section: it is saved under this section with this ordering */
+  placement: SubSectionPlacement | null;
   notify: (severity: 'success' | 'error' | 'info', message: string) => void;
   redirect: (delayMs: number) => void;
   /** After the module and its lessons are saved (course-level item and section order bookkeeping) */
@@ -803,7 +837,7 @@ const createOrUpdateModule = async (
     await updateModule(ctx.editingModuleId, {
       title: effectiveTitle,
       description: descHtml,
-      ordering,
+      ordering: ctx.placement ? ctx.placement.ordering : ordering,
       status: apiStatus,
     });
     return ctx.editingModuleId;
@@ -816,7 +850,8 @@ const createOrUpdateModule = async (
     courseId: ctx.courseId,
     description: descHtml,
     image: '/uploads/module/default.png',
-    ordering,
+    ordering: ctx.placement ? ctx.placement.ordering : ordering,
+    ...(ctx.placement ? { parentId: ctx.placement.parentId } : {}),
     status: apiStatus, // 'unpublished' when user clicks Save, 'published' when user clicks Publish changes
     ...getModuleDates(),
   };
@@ -2804,6 +2839,9 @@ export default function CreateSectionPage() {
   const editingModuleId = typeof router.query.moduleId === 'string' ? router.query.moduleId : '';
   // "Add Objectives / Summary / FAQ" on the course page: a new section that becomes that course-level item
   const courseItem = !editingModuleId && isCourseItemKind(router.query.courseItem) ? router.query.courseItem : null;
+  // "Add sub-section" on the course page: the section the new sub-section goes under
+  const newParentId = !editingModuleId && typeof router.query.parentId === 'string' ? router.query.parentId : null;
+  const placement = useRef<SubSectionPlacement | null>(null);
   const basePath = router.asPath.startsWith('/courses') ? '/courses' : '/content/courses';
 
   const [course, setCourse] = useState<CourseHierarchy | null>(null);
@@ -2856,12 +2894,13 @@ export default function CreateSectionPage() {
           setTitle,
           setDuration,
           attachedLessonIds,
-        }, courseItem)
+          placement,
+        }, courseItem, newParentId)
       )
       .catch((err) => {
         console.error('Failed to load course details:', err);
       });
-  }, [courseId, router.query.moduleId, courseItem]);
+  }, [courseId, router.query.moduleId, courseItem, newParentId]);
 
   // Unsaved edits are kept in this browser until Save / Publish changes, then put back when the section reopens.
   // Uploads in progress are left out; a draft is kept only when the section differs from what was loaded.
@@ -2874,7 +2913,9 @@ export default function CreateSectionPage() {
     if (course && loadedSnapshot.current === null) loadedSnapshot.current = JSON.stringify(draftValues);
   }, [course, draftValues]);
   const sectionDraft = useFormDraft({
-    key: courseId ? `section:${courseId}:${editingModuleId || 'new'}${courseItem ? `:${courseItem}` : ''}` : null,
+    key: courseId
+      ? `section:${courseId}:${editingModuleId || 'new'}${courseItem ? `:${courseItem}` : ''}${newParentId ? `:in:${newParentId}` : ''}`
+      : null,
     values: draftValues,
     hasContent: loadedSnapshot.current !== null && JSON.stringify(draftValues) !== loadedSnapshot.current,
     ready: Boolean(course),
@@ -3091,6 +3132,7 @@ export default function CreateSectionPage() {
           course,
           editingModuleId,
           attachedLessonIds: attachedLessonIds.current,
+          placement: placement.current,
           notify: (severity, message) => {
             setSnackbarSeverity(severity);
             setSnackbarMessage(message);

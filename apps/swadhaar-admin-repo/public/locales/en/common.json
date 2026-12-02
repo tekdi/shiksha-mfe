@@ -1989,5 +1989,13 @@
     "DONE": "'{{name}}' deleted",
     "ERROR": "Could not delete the course. Please try again.",
     "IMPACT_ERROR": "Could not check where this course is used. Close and try again."
+  },
+  "SUB_SECTIONS": {
+    "HEADING": "Sub-sections ({{count}})",
+    "COUNT": "{{count}} sub-sections",
+    "ADD": "+ Add sub-section",
+    "NONE": "No sub-sections. Add one to split this section into 1.a, 1.b…",
+    "MOVE_UP": "Move sub-section up",
+    "MOVE_DOWN": "Move sub-section down"
   }
 }
