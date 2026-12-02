@@ -152,7 +152,7 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
     if (module && !(module.children || []).length) {
       const openFirstLesson = async () => {
         try {
-          const detail = await fetchSwadhaarModuleLessons(levelId, moduleId);
+          const detail = await fetchSwadhaarModuleLessons(levelId, moduleId, undefined, module.subSections);
           const lessons = detail.children || [];
           // Done by the shared rules (completed, or saved at 70%+ unless an assessment that was not passed)
           const done = new Set(

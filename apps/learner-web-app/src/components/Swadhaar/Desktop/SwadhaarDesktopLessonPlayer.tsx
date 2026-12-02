@@ -15,6 +15,7 @@ import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import { fetchSwadhaarCourseTree } from '@learner/utils/API/SwadhaarService';
 import { useContentTracking } from '@learner/hooks/useContentTracking';
 import { SwadhaarContentPlayer } from '@learner/components/Swadhaar/Player/SwadhaarContentPlayer';
+import { SwadhaarSubSectionHeading, startsSubSection } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
 import SwadhaarDesktopHeader from './SwadhaarDesktopHeader';
 import SwadhaarDesktopCompletionModal, { CompletionMode, CompletionModalProps } from './SwadhaarDesktopCompletionModal';
 import SwadhaarDesktopAlertsPanel from './SwadhaarDesktopAlertsPanel';
@@ -613,7 +614,10 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
 
   const { handleProgress: handleProgressInner, handleComplete } = useContentTracking({
     contentId: currentLesson?.identifier || '',
-    courseId, moduleId, subtopicId, lessonId,
+    courseId,
+    // The LMS ties a lesson's attempt to its own module (a sub-section's id for sub-section lessons)
+    moduleId: currentLesson?.lmsModuleId || moduleId,
+    subtopicId, lessonId,
     attemptId: currentLesson?.attemptId,
     // Text and image lessons are completed by the LMS when their attempt starts, so a locked one must not start
     trackable: currentLesson?.format !== 'test' && progressReady && !currentIsLocked,
@@ -836,9 +840,14 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                 };
 
                 const rootChildren = currentModule?.children || [];
-                return rootChildren.map((sub: any, sIdx: number) =>
-                  renderTreeNode(sub, moduleId, sub.identifier || sub.id, sIdx, rootChildren, 0)
-                );
+                return rootChildren.map((sub: any, sIdx: number) => (
+                  <React.Fragment key={sub.identifier || sub.id}>
+                    {startsSubSection(rootChildren, sIdx) && (
+                      <SwadhaarSubSectionHeading subSection={sub.subSection} sx={{ px: 2, fontSize: '11px' }} />
+                    )}
+                    {renderTreeNode(sub, moduleId, sub.identifier || sub.id, sIdx, rootChildren, 0)}
+                  </React.Fragment>
+                ));
               })()}
               <Box sx={{ height: 40 }} />
             </Box>
@@ -963,7 +972,7 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                             key={currentLesson.identifier}
                             identifier={currentLesson.identifier}
                             courseId={courseId}
-                            unitId={subtopicId}
+                            unitId={currentLesson.lmsModuleId || subtopicId}
                             mimeType={currentLesson.mimeType}
                             contentType={currentLesson.contentType}
                             format={currentLesson.format}

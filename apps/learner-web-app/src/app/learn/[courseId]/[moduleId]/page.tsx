@@ -30,6 +30,7 @@ import { sendCourseCompleteNotification } from '@learner/utils/API/NotificationS
 import { useTenant } from '@learner/context/TenantContext';
 import { computeProgression } from '@learner/utils/swadhaarProgression';
 import { SwadhaarBlockTypeLabel } from '@learner/components/Swadhaar/SwadhaarBlockTypeIcon';
+import { SwadhaarSubSectionHeading, startsSubSection } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
 import { useTranslation } from '@shared-lib';
 import { telemetryFactory } from '@learner/utils/telemtery';
 import { addAlert, getUnreadCount } from '@learner/utils/alertsStore';
@@ -102,9 +103,10 @@ export default function SubtopicDetailsPage() {
         return null;
       };
 
-      // The module list has no lessons; the clicked module's lessons come from their own call
-      const moduleLessons = await fetchSwadhaarModuleLessons(courseId, moduleId, userId);
-      const currentModule = { ...findNode(allModules, moduleId), children: moduleLessons.children };
+      // The module list has no lessons; the clicked module's lessons (its sub-sections' included) come from their own call
+      const listedModule = findNode(allModules, moduleId);
+      const moduleLessons = await fetchSwadhaarModuleLessons(courseId, moduleId, userId, listedModule?.subSections);
+      const currentModule = { ...listedModule, children: moduleLessons.children };
       setModuleName(currentModule?.name || t('LEARNER_APP.LEARN.PAGE_TITLE'));
       setModuleDescription(currentModule?.description || '');
       const rawSubtopics = currentModule?.children || [];
@@ -383,22 +385,26 @@ export default function SubtopicDetailsPage() {
                       </Typography>
                     </Box>
                   )}
-                  {subtopics.map((sub: any) => (
-                    <HierarchyNode
-                      key={sub.identifier || sub.id}
-                      node={sub}
-                      courseId={courseId}
-                      moduleId={moduleId}
-                      parentId={moduleId}
-                      statusData={statusData}
-                      isFirstLevel={true}
-                      // Lock state from the shared strict-order rule (computed in loadData)
-                      isParentUnlocked={sub.isUnlocked}
-                      prevNode={null}
-                      t={t}
-                      router={router}
-                      expandedSubtopicId={expandedSubtopicId}
-                    />
+                  {subtopics.map((sub: any, idx: number) => (
+                    <React.Fragment key={sub.identifier || sub.id}>
+                      {startsSubSection(subtopics, idx) && (
+                        <SwadhaarSubSectionHeading subSection={sub.subSection} sx={{ fontSize: 12, mt: idx === 0 ? 0 : 1 }} />
+                      )}
+                      <HierarchyNode
+                        node={sub}
+                        courseId={courseId}
+                        moduleId={moduleId}
+                        parentId={moduleId}
+                        statusData={statusData}
+                        isFirstLevel={true}
+                        // Lock state from the shared strict-order rule (computed in loadData)
+                        isParentUnlocked={sub.isUnlocked}
+                        prevNode={null}
+                        t={t}
+                        router={router}
+                        expandedSubtopicId={expandedSubtopicId}
+                      />
+                    </React.Fragment>
                   ))}
                 </Box>
               )}
