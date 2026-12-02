@@ -28,6 +28,8 @@ import {
 import { SwadhaarCertificateModal } from '@learner/components/Swadhaar/SwadhaarCertificateModal';
 import { sendCourseCompleteNotification } from '@learner/utils/API/NotificationService';
 import { useTenant } from '@learner/context/TenantContext';
+import { computeProgression } from '@learner/utils/swadhaarProgression';
+import { SwadhaarBlockTypeLabel } from '@learner/components/Swadhaar/SwadhaarBlockTypeIcon';
 import { useTranslation } from '@shared-lib';
 import { telemetryFactory } from '@learner/utils/telemtery';
 import { addAlert, getUnreadCount } from '@learner/utils/alertsStore';
@@ -64,6 +66,8 @@ export default function SubtopicDetailsPage() {
   const [certSnackbar, setCertSnackbar] = useState<{ open: boolean; message: string; severity: 'success' | 'error' | 'info' }>({ open: false, message: '', severity: 'info' });
   const [expandedSubtopicId, setExpandedSubtopicId] = useState<string | null>(null);
   const [showCertificate, setShowCertificate] = useState(false);
+  // Section unlock rule: this section opens only when every lesson of all earlier sections is done
+  const [sectionLocked, setSectionLocked] = useState(false);
   const searchParams = useSearchParams();
   const isCFL = searchParams.get('isCFL') === 'true';
   const view = searchParams.get('view');
@@ -142,12 +146,22 @@ export default function SubtopicDetailsPage() {
 
       const filteredSubtopics = filterHierarchy(rawSubtopics);
 
-      const processed = filteredSubtopics.map((sub: any, idx: number, filteredSubs: any[]) => {
+      // Strict order (shared rule): earlier sections by their module rows (every lesson done), then this
+      // section's lessons one after another in the admin's order
+      const progression = computeProgression(
+        allModules.map((m: any) =>
+          m.identifier === moduleId || m._aliasIdentifiers?.includes(moduleId)
+            ? { identifier: m.identifier, items: filteredSubtopics }
+            : { identifier: m.identifier, items: null }
+        ),
+        status
+      );
+      setSectionLocked(Boolean(currentModule?.identifier) && !progression.isSectionUnlocked(currentModule.identifier));
+
+      const processed = filteredSubtopics.map((sub: any) => {
         const lessons = sub.children || [];
-        const isLesson = lessons.length === 0;
         const perc = getNodeCompletionPercent(sub, status);
-        const prevSub = idx === 0 ? null : filteredSubs[idx - 1];
-        const isUnlocked = idx === 0 || isNodeDone(prevSub, status);
+        const isUnlocked = progression.isItemUnlocked(sub.identifier);
 
         return {
           ...sub,
@@ -361,7 +375,15 @@ export default function SubtopicDetailsPage() {
                       </Typography>
                     </Box>
                   )}
-                  {subtopics.map((sub: any, sIdx: number) => (
+                  {sectionLocked && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, borderRadius: '12px', border: '1px solid #E5E7EB', bgcolor: '#F9FAFB', p: 1.5, mb: 2 }}>
+                      <LockIcon sx={{ color: '#9CA3AF', fontSize: 20 }} />
+                      <Typography sx={{ fontFamily: 'Inter', fontSize: 12, color: '#4B5563' }}>
+                        This section unlocks when every lesson of the earlier sections is done.
+                      </Typography>
+                    </Box>
+                  )}
+                  {subtopics.map((sub: any) => (
                     <HierarchyNode
                       key={sub.identifier || sub.id}
                       node={sub}
@@ -370,8 +392,9 @@ export default function SubtopicDetailsPage() {
                       parentId={moduleId}
                       statusData={statusData}
                       isFirstLevel={true}
-                      isParentUnlocked={sIdx === 0 || isNodeDone(subtopics[sIdx - 1], statusData)}
-                      prevNode={sIdx === 0 ? null : subtopics[sIdx - 1]}
+                      // Lock state from the shared strict-order rule (computed in loadData)
+                      isParentUnlocked={sub.isUnlocked}
+                      prevNode={null}
                       t={t}
                       router={router}
                       expandedSubtopicId={expandedSubtopicId}
@@ -646,9 +669,15 @@ export function HierarchyNode({ node, courseId, moduleId, parentId, statusData, 
             <Typography sx={{ fontWeight: 700, fontSize: 12, color: '#1A1A1A', fontFamily: 'Inter', lineHeight: 1.3 }}>
               {node.name}
             </Typography>
-            <Typography sx={{ fontSize: 10, color: '#999999', fontFamily: 'Inter', fontWeight: 400, mt: 0.3 }}>
-              {t('LEARNER_APP.LEARN.LESSON')}
-            </Typography>
+            {node.format ? (
+              <Box sx={{ mt: 0.3 }}>
+                <SwadhaarBlockTypeLabel format={node.format} subFormat={node.subFormat} />
+              </Box>
+            ) : (
+              <Typography sx={{ fontSize: 10, color: '#999999', fontFamily: 'Inter', fontWeight: 400, mt: 0.3 }}>
+                {t('LEARNER_APP.LEARN.LESSON')}
+              </Typography>
+            )}
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
             {isCompleted ? (

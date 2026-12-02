@@ -24,6 +24,15 @@ function isCollection(item: any): boolean {
   );
 }
 
+/**
+ * LMS lessons (Swadhaar blocks: Objectives, Summary, FAQ, Image, Assessment, …) carry a format and are shown
+ * exactly as the admin ordered them: they are never merged, unwrapped or moved, even when a section holds a
+ * single block (e.g. only an Objectives block or only an Assessment).
+ */
+function isLmsLesson(item: any): boolean {
+  return Boolean(item && (item.lessonId || item.format));
+}
+
 function isMeaningful(text?: string): boolean {
   if (!text) return false;
   const trimmed = text.trim();
@@ -47,7 +56,7 @@ export function normalizeCourseHierarchy(hierarchy: any): any {
     if (!node || !Array.isArray(node.children)) return;
     node.children.forEach((c: any) => unwrapContainers(c, false));
 
-    if (!isRoot && node.children.length === 1) {
+    if (!isRoot && node.children.length === 1 && !isLmsLesson(node.children[0])) {
       const singleChild = node.children[0];
       const isSingleChildContainer =
         isCollection(singleChild) &&
@@ -89,7 +98,8 @@ export function normalizeCourseHierarchy(hierarchy: any): any {
     if (!node) return;
 
     if (Array.isArray(node.children) && node.children.length > 0) {
-      const vIdx = node.children.findIndex((c: any) =>
+      // Only the authored Sunbird Section 0.1 lessons are merged; LMS blocks keep their own order and titles
+      const vIdx = node.children.some(isLmsLesson) ? -1 : node.children.findIndex((c: any) =>
         typeof c.name === 'string' &&
         (c.name.toLowerCase().includes('introduction to digital platform') ||
           c.name.toLowerCase().includes('intro to digital platform'))

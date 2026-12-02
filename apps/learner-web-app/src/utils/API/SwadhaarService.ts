@@ -2,6 +2,7 @@ import { API_ENDPOINTS } from "./EndUrls";
 import { post, get, put } from "./RestClient";
 import { filterCoursesByLanguage, extractCourseLanguages, normalizeLanguageName } from "@learner/utils/courseLanguageUtils";
 import { normalizeCourseHierarchy } from "@learner/utils/courseHierarchyNormalizer";
+import { ITEM_DONE_PERCENT, isLmsTestPassed, isStatusDone } from "@learner/utils/swadhaarProgression";
 import axios from "axios";
 import {
   SWADHAAR_ACADEMIC_YEAR_ID,
@@ -66,12 +67,23 @@ const COMPLETED_LESSON_STATUSES = ['completed', 'submitted'];
 const toLessonStatus = (lesson: any) => {
   const tracking = lesson?.tracking;
   const percentage = tracking?.completionPercentage ?? 0;
-  // A test the learner submitted without passing is 'submitted' but not done: it stays open for a retake
-  const failedTest = lesson?.format === 'test' && tracking?.status === 'submitted';
-  const completed = !failedTest && COMPLETED_LESSON_STATUSES.includes(tracking?.status);
+  if (lesson?.format === 'test') {
+    // An assessment is done only when passed: a pass result, or a saved score that meets the pass mark (by %).
+    // A submitted attempt that did not pass stays open for a retake (RETAKE_UNTIL_PASS on the server).
+    const passed = isLmsTestPassed(lesson);
+    const attempted = Boolean(tracking?.status) && !['not_started', 'not-started'].includes(String(tracking.status).toLowerCase());
+    return {
+      contentId: lesson.lessonId,
+      status: passed ? 2 : attempted || percentage > 0 ? 1 : 0,
+      // Kept below the 70% done mark so no percentage-based screen counts a failed assessment as done
+      completionPercentage: passed ? 100 : Math.min(percentage, ITEM_DONE_PERCENT - 1),
+      notPassed: !passed,
+    };
+  }
+  const completed = COMPLETED_LESSON_STATUSES.includes(tracking?.status);
   return {
     contentId: lesson.lessonId,
-    status: completed ? 2 : percentage > 0 || failedTest ? 1 : 0,
+    status: completed ? 2 : percentage > 0 ? 1 : 0,
     completionPercentage: completed ? 100 : percentage,
   };
 };
@@ -91,6 +103,7 @@ const toLessonNode = (lesson: any) => ({
   lessonId: lesson.lessonId,
   format: lesson.format,
   subFormat: lesson.subFormat,
+  ordering: lesson.ordering,
   mediaPath: lesson.media?.path,
   attemptId: lesson.tracking?.attempt?.attemptId,
 });
@@ -102,6 +115,8 @@ const toModuleStatus = (module: any) => {
     contentId: module.moduleId,
     status: progress >= 100 ? 2 : progress > 0 ? 1 : 0,
     completionPercentage: progress,
+    // Lessons not read: the module counts as fully done only at 100% / completed
+    allDone: progress >= 100 || module.tracking?.status === 'completed',
   };
 };
 
@@ -145,15 +160,19 @@ const fetchCourseWithTracking = async (courseId: string, userId: string) => {
           headers: lmsHeaders(),
         });
         const lessons = res?.data?.result?.lessons || [];
-        if (lessons.length === 0) return own;
+        // A section with no lessons has nothing to finish and does not hold the next one back
+        if (lessons.length === 0) return { ...own, allDone: true };
+        const lessonStatuses = lessons.map(toLessonStatus);
         const percent = Math.round(
-          lessons.reduce((sum: number, l: any) => sum + (toLessonStatus(l).completionPercentage || 0), 0) / lessons.length
+          lessonStatuses.reduce((sum: number, s: any) => sum + (s.completionPercentage || 0), 0) / lessons.length
         );
         const fromLessons = Math.max(percent, own.completionPercentage);
         return {
           contentId: module.moduleId,
           status: fromLessons >= 100 ? 2 : fromLessons > 0 ? 1 : 0,
           completionPercentage: fromLessons,
+          // Section unlock rule: the next section opens only when every lesson of this one is done
+          allDone: lessonStatuses.every((s: any) => isStatusDone(s)),
         };
       } catch {
         return own;

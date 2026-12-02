@@ -5,6 +5,7 @@ import { Box, Typography, Collapse, CircularProgress, useTheme, useMediaQuery, C
 import LockIcon from '@mui/icons-material/Lock';
 import TranslateIcon from '@mui/icons-material/Translate';
 import { useTranslation } from '@shared-lib';
+import { computeProgression, sectionsFromModules } from '@learner/utils/swadhaarProgression';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import UnfoldLessRoundedIcon from '@mui/icons-material/UnfoldLessRounded';
 import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded';
@@ -250,15 +251,12 @@ const SwadhaarLevelAccordion: React.FC<SwadhaarLevelAccordionProps> = ({
     [rawModules, statusMap]
   );
 
-  // Pre-compute lock state for each module (sequential unlock — 70% threshold)
+  // Section unlock (shared rule): section N opens only when EVERY lesson of all earlier sections is done
+  // (module rows carry `allDone` from their lessons); the percentages shown stay the averages
   const moduleLockState = useMemo(() => {
-    return rawModules.map((_, idx) => {
-      return rawModules.slice(0, idx).every(m => {
-        const id = m.identifier || m.id;
-        return (completionCache.get(id) ?? 0) >= 70;
-      });
-    });
-  }, [rawModules, completionCache]);
+    const progression = computeProgression(sectionsFromModules(rawModules), statusData);
+    return rawModules.map((m: any) => progression.isSectionUnlocked(m.identifier || m.id));
+  }, [rawModules, statusData]);
 
   return (
     <Box

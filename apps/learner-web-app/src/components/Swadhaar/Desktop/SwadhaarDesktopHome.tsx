@@ -12,6 +12,7 @@ import SwadhaarDesktopHeader from './SwadhaarDesktopHeader';
 import SwadhaarDesktopProfileBanner from './SwadhaarDesktopProfileBanner';
 import SwadhaarDesktopCurrentLesson from './SwadhaarDesktopCurrentLesson';
 import SwadhaarDesktopLevelAccordion from './SwadhaarDesktopLevelAccordion';
+import { isStatusDone } from '@learner/utils/swadhaarProgression';
 import SwadhaarDesktopAlertsPanel from './SwadhaarDesktopAlertsPanel';
 import SwadhaarDesktopEditProfileModal from './SwadhaarDesktopEditProfileModal';
 import AlertsCarousel from '@learner/components/AlertsCarousel/AlertsCarousel';
@@ -153,9 +154,10 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
         try {
           const detail = await fetchSwadhaarModuleLessons(levelId, moduleId);
           const lessons = detail.children || [];
+          // Done by the shared rules (completed, or saved at 70%+ unless an assessment that was not passed)
           const done = new Set(
             (detail.trackingStatus || [])
-              .filter((s: any) => s.status === 2)
+              .filter((s: any) => isStatusDone(s))
               .map((s: any) => s.contentId)
           );
           const next = lessons.find((l: any) => !done.has(l.identifier)) || lessons[0];
@@ -305,7 +307,7 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
                 completedModules: l.completedModules,
                 totalModules: l.totalModules,
               }))}
-              onProfileClick={() => setEditProfileOpen(true)}
+              onProfileClick={() => setInternalEditProfileOpen(true)}
             />
 
             {/* Current Lesson card */}

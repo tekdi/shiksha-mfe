@@ -20,6 +20,9 @@ import SwadhaarDesktopCompletionModal, { CompletionMode, CompletionModalProps } 
 import SwadhaarDesktopAlertsPanel from './SwadhaarDesktopAlertsPanel';
 import SwadhaarDesktopEditProfileModal from './SwadhaarDesktopEditProfileModal';
 import SwadhaarQuizFailModal from '@learner/components/Swadhaar/Player/SwadhaarQuizFailModal';
+import SwadhaarLockedNotice from '@learner/components/Swadhaar/Player/SwadhaarLockedNotice';
+import { SwadhaarBlockTypeLabel } from '@learner/components/Swadhaar/SwadhaarBlockTypeIcon';
+import { computeProgressionFromFlatLessons } from '@learner/utils/swadhaarProgression';
 import ConfirmationModal from '@learner/components/ConfirmationModal/ConfirmationModal';
 import { getUnreadCount } from '@learner/utils/alertsStore';
 import { useTenant } from '@learner/context/TenantContext';
@@ -349,6 +352,17 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
     return getStatusInfo(currentLesson.identifier, currentLesson._aliasIdentifiers).percentage;
   }, [currentLesson, completionCache]);
 
+  // Strict course order (shared rule): a lesson opens only when every lesson before it is done
+  const progression = useMemo(() => computeProgressionFromFlatLessons(allLessons, statusData), [allLessons, statusData]);
+  const progressReady = statusData.length > 0;
+  const currentIsDone = !!currentLesson && progression.isItemDone(currentLesson.identifier);
+  // Opened by URL / deep link while locked: the player is not shown and no attempt is started
+  const currentIsLocked = !!currentLesson && progressReady && !currentIsDone && !progression.isItemUnlocked(currentLesson.identifier);
+  const firstUnfinishedLesson = useMemo(() => {
+    const target = progression.firstUnfinished;
+    return target ? allLessons.find((l: any) => l.identifier === target.itemId) || null : null;
+  }, [progression, allLessons]);
+
   const hierarchyRef = React.useRef(courseHierarchy);
   hierarchyRef.current = courseHierarchy;
   const statusRef = React.useRef(statusData);
@@ -601,7 +615,8 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
     contentId: currentLesson?.identifier || '',
     courseId, moduleId, subtopicId, lessonId,
     attemptId: currentLesson?.attemptId,
-    trackable: currentLesson?.format !== 'test',
+    // Text and image lessons are completed by the LMS when their attempt starts, so a locked one must not start
+    trackable: currentLesson?.format !== 'test' && progressReady && !currentIsLocked,
     setStatusData,
     onComplete: handleTrackingComplete,
   });
@@ -759,16 +774,11 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                     currentLesson?._aliasIdentifiers?.includes(nodeId) ||
                     node._aliasIdentifiers?.includes(lessonId);
                   const lInfo = getStatusInfo(nodeId, node._aliasIdentifiers);
-                  const lDone = lInfo.state === 'done';
+                  const lDone = progressReady ? progression.isItemDone(nodeId) : lInfo.state === 'done';
                   const isStarted = lInfo.percentage > 0 || isCurrent;
 
-                  const isLessonLocked = idx > 0 && (() => {
-                    const prevLesson = siblings[idx - 1];
-                    const prevId = prevLesson.identifier || prevLesson.id;
-                    const prevPerc = completionCache.get(prevId) ??
-                      (prevLesson._aliasIdentifiers?.map((aid: string) => completionCache.get(aid)).find((p: number | undefined) => p !== undefined) ?? 0);
-                    return prevPerc < 70;
-                  })();
+                  // Shared strict-order rule across the whole course (not only the previous sibling)
+                  const isLessonLocked = progressReady && !progression.isItemUnlocked(nodeId);
 
                   let borderColor = '#E5E7EB';
                   if (isLessonLocked) borderColor = '#E5E7EB';
@@ -809,9 +819,15 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                           <Typography sx={{ fontFamily: 'Inter', fontSize: '12px', fontWeight: 700, color: isLessonLocked ? '#9CA3AF' : '#1A1A1A', lineHeight: 1.3 }}>
                             {node.name}
                           </Typography>
-                          <Typography sx={{ fontFamily: 'Inter', fontSize: '10px', color: '#999999', fontWeight: 400, mt: 0.2 }}>
-                            {node.topic || node.contentType || 'Lesson'}
-                          </Typography>
+                          {node.format ? (
+                            <Box sx={{ mt: 0.2 }}>
+                              <SwadhaarBlockTypeLabel format={node.format} subFormat={node.subFormat} />
+                            </Box>
+                          ) : (
+                            <Typography sx={{ fontFamily: 'Inter', fontSize: '10px', color: '#999999', fontWeight: 400, mt: 0.2 }}>
+                              {node.topic || node.contentType || 'Lesson'}
+                            </Typography>
+                          )}
                         </Box>
                         <ArrowForwardRoundedIcon sx={{ fontSize: 16, color: lDone ? SUCCESS : (isStarted ? PRIMARY : '#D1D5DB') }} />
                       </Box>
@@ -937,6 +953,12 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                         )}
 
                         <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                          {currentIsLocked ? (
+                            <SwadhaarLockedNotice
+                              nextTitle={firstUnfinishedLesson?.name}
+                              onGoToNext={() => (firstUnfinishedLesson ? goTo(firstUnfinishedLesson) : router.push('/swadhaar-home'))}
+                            />
+                          ) : (
                           <SwadhaarContentPlayer
                             key={currentLesson.identifier}
                             identifier={currentLesson.identifier}
@@ -953,12 +975,13 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                             description={currentLesson.description}
                             attempts={statusData.find((s) => s.contentId === currentLesson.identifier)?.attempts || 0}
                             initialProgress={currentCompletion}
-                            isCompleted={currentCompletion >= 100}
+                            isCompleted={currentIsDone}
                             onProgress={handleProgress}
                             onComplete={handleComplete}
                             onQuizFail={() => setQuizFailOpen(true)}
                             onAllowFullscreen={setAllowFullscreen}
                           />
+                          )}
                         </Box>
                       </Box>
                     </>
@@ -971,7 +994,7 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                 <Typography sx={{ fontFamily: 'Open sans', fontWeight: 600, fontSize: 13, color: "#1A1A1A", px: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280, textAlign: 'center' }}>{currentLesson?.name || ''}</Typography>
                 <Button
                   variant="contained"
-                  disabled={currentCompletion < 70}
+                  disabled={!currentIsDone}
                   onClick={handleNext}
                   sx={{ bgcolor: PRIMARY, color: '#fff', borderRadius: '10px', fontWeight: 600, textTransform: 'none', fontSize: 15, fontFamily: 'Open sans', px: 3, minWidth: 110, boxShadow: 'none', '&:hover': { bgcolor: '#D4762B', boxShadow: 'none' }, '&.Mui-disabled': { bgcolor: '#E5E7EB', color: '#9CA3AF' } }}
                 >
@@ -1010,18 +1033,12 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
             />
           )}
 
-          {/* Quiz Fail Modal — shown when quiz score < 70% */}
+          {/* Assessment fail modal — shown when a questionset score is below the pass mark */}
           <SwadhaarQuizFailModal
             open={quizFailOpen}
             onOkay={() => {
+              // The learner stays on this assessment and retakes it (retake until pass); it can be anywhere in the course
               setQuizFailOpen(false);
-              // Navigate to the very first lesson of the entire course
-              const firstLesson = allLessons[0];
-              if (firstLesson) {
-                goTo(firstLesson);
-              } else {
-                router.push('/swadhaar-home');
-              }
             }}
           />
 
