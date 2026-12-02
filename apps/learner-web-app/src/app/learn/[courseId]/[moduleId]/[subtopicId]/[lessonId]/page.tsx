@@ -250,7 +250,8 @@ export default function LessonViewerPage() {
   const { handleProgress: handleProgressInner, handleComplete } = useContentTracking({
     contentId: currentLesson?.identifier || '',
     courseId,
-    moduleId,
+    // The LMS ties a lesson's attempt to its own module (a sub-section's id for sub-section lessons)
+    moduleId: currentLesson?.lmsModuleId || moduleId,
     subtopicId: subtopicId,
     lessonId: lessonId,
     attemptId: currentLesson?.attemptId,
@@ -477,7 +478,7 @@ export default function LessonViewerPage() {
                       )}
                       <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                         <SwadhaarContentPlayer
-                          key={currentLesson.identifier} identifier={currentLesson.identifier} courseId={courseId} unitId={subtopicId} mimeType={currentLesson.mimeType} contentType={currentLesson.contentType}
+                          key={currentLesson.identifier} identifier={currentLesson.identifier} courseId={courseId} unitId={currentLesson.lmsModuleId || subtopicId} mimeType={currentLesson.mimeType} contentType={currentLesson.contentType}
                           format={currentLesson.format} lmsLessonId={currentLesson.lessonId} attemptId={currentLesson.attemptId}
                           contentUrl={currentLesson.artifactUrl || currentLesson.downloadUrl} posterImage={currentLesson.posterImage || currentLesson.appIcon} name={currentLesson.name} description={currentLesson.description}
                           attempts={statusData.find(s => s.contentId === currentLesson.identifier)?.attempts || 0}

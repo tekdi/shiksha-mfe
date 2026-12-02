@@ -11,6 +11,7 @@ import NoteOutlinedIcon from '@mui/icons-material/NoteOutlined';
 import PlayCircleFilledWhiteRoundedIcon from '@mui/icons-material/PlayCircleFilledWhiteRounded';
 import { useTranslation } from '@shared-lib';
 import { computeProgression, sectionsFromModules } from '@learner/utils/swadhaarProgression';
+import { subSectionLabel } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 const PRIMARY = '#E6873C';
@@ -138,6 +139,15 @@ const DesktopModuleCard: React.FC<{
       >
         {module.name}
       </Typography>
+      {(module.subSections || []).length > 0 && (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, mt: -0.75 }}>
+          {module.subSections.map((sub: any) => (
+            <Typography key={sub.id} sx={{ fontFamily: 'Open sans', fontSize: 12, fontWeight: 600, color: isLocked ? '#9CA3AF' : '#4B5563', lineHeight: 1.3 }}>
+              {subSectionLabel(sub)}
+            </Typography>
+          ))}
+        </Box>
+      )}
       {/* {showDescriptions && module.description && (
         <Typography
           sx={{

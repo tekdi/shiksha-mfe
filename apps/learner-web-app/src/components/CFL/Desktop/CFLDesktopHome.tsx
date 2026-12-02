@@ -250,7 +250,7 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
     if (module && !(module.children || []).length) {
       (async () => {
         try {
-          const detail = await fetchSwadhaarModuleLessons(levelId, moduleId);
+          const detail = await fetchSwadhaarModuleLessons(levelId, moduleId, undefined, module.subSections);
           const lessons = detail.children || [];
           const done = new Set(
             (detail.trackingStatus || []).filter((s: any) => s.status === 2).map((s: any) => s.contentId)

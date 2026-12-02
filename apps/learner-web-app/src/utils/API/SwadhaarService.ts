@@ -97,6 +97,63 @@ const lmsHeaders = (): Record<string, string> => ({
 
 const byOrdering = (a: any, b: any) => (a.ordering ?? 0) - (b.ordering ?? 0);
 
+/** A sub-section (LMS sub-module) of a section, lettered a, b, c… in its `ordering` within the section. */
+export interface SwadhaarSubSection {
+  id: string;
+  name: string;
+  letter: string;
+  index: number;
+}
+
+const toSubSection = (subModule: any, index: number): SwadhaarSubSection => ({
+  id: subModule.moduleId,
+  name: subModule.title,
+  letter: String.fromCharCode(97 + (index % 26)),
+  index,
+});
+
+/**
+ * A course's modules as one flat, de-duplicated list. The tracking call already lists sub-modules flat
+ * (with `parentId`); the plain hierarchy nests them under their section as `submodules`.
+ */
+const flattenModules = (modules: any[] = []): any[] => {
+  const seen = new Set<string>();
+  const out: any[] = [];
+  const add = (m: any, parentId?: string) => {
+    if (!m?.moduleId || seen.has(m.moduleId)) return;
+    seen.add(m.moduleId);
+    out.push(parentId && !m.parentId ? { ...m, parentId } : m);
+    (m.submodules || []).forEach((s: any) => add(s, m.moduleId));
+  };
+  modules.forEach((m) => add(m));
+  return out;
+};
+
+/**
+ * Top-level sections (no parent, or a parent that is not a module of this course) in ordering, each with
+ * its direct sub-modules in ordering. Sub-module ordering restarts within its parent, so the flat list
+ * cannot be sorted as a whole.
+ */
+const groupSections = (modules: any[] = []): { section: any; subModules: any[] }[] => {
+  const flat = flattenModules(modules);
+  const ids = new Set(flat.map((m) => m.moduleId));
+  const isTop = (m: any) => !m.parentId || !ids.has(m.parentId);
+  return flat
+    .filter(isTop)
+    .sort(byOrdering)
+    .map((section) => ({
+      section,
+      subModules: flat.filter((m) => !isTop(m) && m.parentId === section.moduleId).sort(byOrdering),
+    }));
+};
+
+/**
+ * A module's lessons in ordering, tagged with the module they really belong to (the LMS ties a lesson's
+ * tracking to it) and, for a sub-section's lessons, the sub-section.
+ */
+const tagLessons = (lessons: any[] | null | undefined, moduleId: string, subSection?: SwadhaarSubSection) =>
+  [...(lessons || [])].sort(byOrdering).map((lesson) => ({ ...lesson, _lmsModuleId: moduleId, _subSection: subSection }));
+
 const toLessonNode = (lesson: any) => ({
   identifier: lesson.lessonId,
   name: lesson.title,
@@ -106,6 +163,9 @@ const toLessonNode = (lesson: any) => ({
   ordering: lesson.ordering,
   mediaPath: lesson.media?.path,
   attemptId: lesson.tracking?.attempt?.attemptId,
+  // The lesson's own LMS module (a sub-section's id for sub-section lessons); attempts must be started on it
+  lmsModuleId: (lesson._lmsModuleId || lesson.moduleId) as string | undefined,
+  ...(lesson._subSection ? { subSection: lesson._subSection as SwadhaarSubSection } : {}),
 });
 
 /** Module tracking, in the status shape the home screens read; used while the module's lessons are not loaded. */
@@ -120,11 +180,21 @@ const toModuleStatus = (module: any) => {
   };
 };
 
+/** One module's lessons with the learner's tracking (hierarchy/tracking/:userId?includeLessons=true&moduleId=…). */
+const fetchTrackedModule = async (courseUrl: string, userId: string, moduleId: string): Promise<any> => {
+  const response = await axios.get(`${courseUrl}/hierarchy/tracking/${userId}`, {
+    params: { includeLessons: true, moduleId },
+    headers: lmsHeaders(),
+  });
+  return response?.data?.result || {};
+};
+
 /**
  * Course modules with the learner's tracking
  * (GET lms-service/v1/courses/:courseId/hierarchy/tracking/:userId?includeModules=true).
  * The response lists modules without their lessons, so each module's own progress is returned as its
- * status; lessons are loaded per module by fetchSwadhaarModuleLessons.
+ * status; lessons are loaded per module by fetchSwadhaarModuleLessons. Only top-level sections are
+ * returned; each lists its sub-sections (sub-modules) as `subSections`.
  */
 const fetchCourseWithTracking = async (courseId: string, userId: string) => {
   const courseUrl = `${SWADHAAR_BASE_URL}/lms-service/v1/courses/${courseId}`;
@@ -147,26 +217,27 @@ const fetchCourseWithTracking = async (courseId: string, userId: string) => {
     });
     result = response?.data?.result;
   }
-  const modules = [...(result?.modules || [])].sort(byOrdering);
+  const sections = groupSections(result?.modules || []);
   // A module's own tracking.progress can lag behind its lessons (the lesson screen already shows them
   // done), so derive module progress from the lessons' tracking, the same source the lesson screen uses.
+  // A section's lessons include those of its sub-sections.
   const moduleStatuses = await Promise.all(
-    modules.map(async (module: any) => {
+    sections.map(async ({ section: module, subModules }) => {
       const own = toModuleStatus(module);
       if (!enrolled) return own;
       try {
-        const res = await axios.get(`${courseUrl}/hierarchy/tracking/${userId}`, {
-          params: { includeLessons: true, moduleId: module.moduleId },
-          headers: lmsHeaders(),
-        });
-        const lessons = res?.data?.result?.lessons || [];
+        const lessonLists = await Promise.all(
+          [module, ...subModules].map((m: any) => fetchTrackedModule(courseUrl, userId, m.moduleId).then((r) => r.lessons || []))
+        );
+        const lessons = lessonLists.flat();
         // A section with no lessons has nothing to finish and does not hold the next one back
         if (lessons.length === 0) return { ...own, allDone: true };
         const lessonStatuses = lessons.map(toLessonStatus);
         const percent = Math.round(
           lessonStatuses.reduce((sum: number, s: any) => sum + (s.completionPercentage || 0), 0) / lessons.length
         );
-        const fromLessons = Math.max(percent, own.completionPercentage);
+        // The section's own module track ignores its sub-sections' lessons, so it cannot raise the figure then
+        const fromLessons = subModules.length > 0 ? percent : Math.max(percent, own.completionPercentage);
         return {
           contentId: module.moduleId,
           status: fromLessons >= 100 ? 2 : fromLessons > 0 ? 1 : 0,
@@ -181,11 +252,15 @@ const fetchCourseWithTracking = async (courseId: string, userId: string) => {
   );
   return {
     name: result?.title as string,
-    children: modules.map((module: any) => ({
+    children: sections.map(({ section: module, subModules }) => ({
       identifier: module.moduleId,
       name: module.title,
       description: stripHtml(module.description),
-      totalLessons: module.tracking?.totalLessons ?? module.lessons?.length,
+      totalLessons: [module, ...subModules].reduce(
+        (sum: number, m: any) => sum + (m.tracking?.totalLessons ?? m.lessons?.length ?? 0),
+        0
+      ),
+      subSections: subModules.map(toSubSection),
       children: [],
     })),
     trackingStatus: moduleStatuses,
@@ -200,29 +275,54 @@ export const fetchSwadhaarCourseModules = async (courseId: string, userId?: stri
   fetchCourseWithTracking(courseId, userId || localStorage.getItem('userId') || '');
 
 /**
- * One module's lessons with the learner's tracking
- * (GET lms-service/v1/courses/:courseId/hierarchy/tracking/:userId?includeLessons=true&moduleId=…).
+ * One section's lessons with the learner's tracking
+ * (GET lms-service/v1/courses/:courseId/hierarchy/tracking/:userId?includeLessons=true&moduleId=…):
+ * its own lessons, then each sub-section's (sub-section order), every one carrying its real `lmsModuleId`
+ * and sub-section lessons their `subSection`. `subSections` (from fetchSwadhaarCourseModules) saves
+ * re-reading the course's module list.
  */
-export const fetchSwadhaarModuleLessons = async (courseId: string, moduleId: string, userId?: string) => {
+export const fetchSwadhaarModuleLessons = async (
+  courseId: string,
+  moduleId: string,
+  userId?: string,
+  subSections?: SwadhaarSubSection[]
+) => {
   const courseUrl = `${SWADHAAR_BASE_URL}/lms-service/v1/courses/${courseId}`;
+  const uid = userId || localStorage.getItem('userId') || '';
   let module: any;
+  let lessons: any[];
   try {
-    const response = await axios.get(
-      `${courseUrl}/hierarchy/tracking/${userId || localStorage.getItem('userId')}`,
-      { params: { includeLessons: true, moduleId }, headers: lmsHeaders() }
+    const [own, subs] = await Promise.all([
+      fetchTrackedModule(courseUrl, uid, moduleId),
+      subSections
+        ? Promise.resolve(subSections)
+        : axios
+            .get(`${courseUrl}/hierarchy/tracking/${uid}`, { params: { includeModules: true }, headers: lmsHeaders() })
+            .then((res: any) =>
+              (groupSections(res?.data?.result?.modules || []).find((g) => g.section.moduleId === moduleId)?.subModules || [])
+                .map(toSubSection)
+            ),
+    ]);
+    const subLessons = await Promise.all(
+      subs.map((sub: SwadhaarSubSection) => fetchTrackedModule(courseUrl, uid, sub.id).then((r) => tagLessons(r.lessons, sub.id, sub)))
     );
-    module = response?.data?.result || {};
+    module = own;
+    lessons = [...tagLessons(own.lessons, moduleId), ...subLessons.flat()];
   } catch (err: any) {
     // Not enrolled (a CFL/ARM opening a course their trainers are on): read the plain course structure,
-    // whose modules carry their lessons, without progress.
+    // whose modules carry their lessons (and sub-modules theirs), without progress.
     if (err?.response?.status !== 400) throw err;
     const response = await axios.get(`${courseUrl}/hierarchy`, {
       params: { includeModules: true },
       headers: lmsHeaders(),
     });
-    module = (response?.data?.result?.modules || []).find((m: any) => m.moduleId === moduleId) || {};
+    const entry = groupSections(response?.data?.result?.modules || []).find((g) => g.section.moduleId === moduleId);
+    module = entry?.section || {};
+    lessons = [
+      ...tagLessons(module.lessons, moduleId),
+      ...(entry?.subModules || []).flatMap((sub, i) => tagLessons(sub.lessons, sub.moduleId, toSubSection(sub, i))),
+    ];
   }
-  const lessons = [...(module.lessons || [])].sort(byOrdering);
   return {
     name: module.title as string,
     description: stripHtml(module.description),
@@ -300,6 +400,33 @@ const progressFromModules = (modules: any[]): number => {
   return clampPercent(modules.reduce((sum, m) => sum + (Number(m.tracking?.progress) || 0), 0) / modules.length);
 };
 
+/**
+ * The course's top-level sections from the tracking module list, each with a tracking that also covers its
+ * sub-sections (a section's own module track ignores them): progress weighted by lesson count, completed
+ * only when the section and every sub-section are.
+ */
+const sectionsWithSubSectionTracking = (modules: any[]): any[] =>
+  groupSections(modules).map(({ section, subModules }) => {
+    if (subModules.length === 0) return section;
+    const parts = [section, ...subModules];
+    const weightOf = (m: any) => Number(m.tracking?.totalLessons) || 0;
+    const totalWeight = parts.reduce((sum, m) => sum + weightOf(m), 0);
+    const progress =
+      totalWeight > 0
+        ? parts.reduce((sum, m) => sum + (Number(m.tracking?.progress) || 0) * weightOf(m), 0) / totalWeight
+        : parts.reduce((sum, m) => sum + (Number(m.tracking?.progress) || 0), 0) / parts.length;
+    const allCompleted = parts.every((m) => m.tracking?.status === 'completed');
+    const started = parts.some((m) => m.tracking?.status && m.tracking.status !== 'not_started');
+    return {
+      ...section,
+      tracking: {
+        ...section.tracking,
+        progress,
+        status: allCompleted ? 'completed' : started ? 'incomplete' : section.tracking?.status,
+      },
+    };
+  });
+
 export interface SwadhaarUserCourseProgress {
   courseId: string;
   name: string;
@@ -331,7 +458,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
           `${SWADHAAR_BASE_URL}/lms-service/v1/courses/${course.courseId}/hierarchy/tracking/${userId}`,
           { params: { includeModules: true }, headers: lmsHeaders() }
         );
-        modules = response?.data?.result?.modules || [];
+        modules = sectionsWithSubSectionTracking(response?.data?.result?.modules || []);
         courseTracking = response?.data?.result?.tracking;
         courseTitleFromTracking = response?.data?.result?.title || '';
       } catch (err) {
@@ -364,6 +491,8 @@ export interface SwadhaarLessonProgress {
   format?: string;
   progress: number;
   status: SwadhaarProgressStatus;
+  /** Set on a lesson of one of the module's sub-sections */
+  subSection?: SwadhaarSubSection;
 }
 
 export interface SwadhaarModuleProgress {
@@ -388,22 +517,33 @@ export const fetchSwadhaarUserCourseDetail = async (
   // The course-level call lists modules but always returns empty `lessons`; a module's lessons only come
   // back when that module is requested on its own (moduleId), so fetch each module separately.
   const courseResponse = await axios.get(url, { params: { includeModules: true }, headers });
-  const modules = [...(courseResponse?.data?.result?.modules || [])].sort(byOrdering);
+  const rawModules = courseResponse?.data?.result?.modules || [];
+  // Top-level sections only; a section's sub-sections' lessons are listed after its own
+  const sectionTracking = new Map<string, any>(
+    sectionsWithSubSectionTracking(rawModules).map((s: any) => [s.moduleId, s.tracking])
+  );
+
+  const fetchLessons = async (moduleId: string, fallback: any[] = []): Promise<any[]> => {
+    try {
+      const moduleResponse = await axios.get(url, { params: { includeLessons: true, moduleId }, headers });
+      return moduleResponse?.data?.result?.lessons || fallback;
+    } catch (err) {
+      console.warn(`Failed to fetch lessons for module ${moduleId}`, err);
+      return fallback;
+    }
+  };
 
   return Promise.all(
-    modules.map(async (courseModule: any): Promise<SwadhaarModuleProgress> => {
-      let module = courseModule;
-      try {
-        const moduleResponse = await axios.get(url, {
-          params: { includeLessons: true, moduleId: courseModule.moduleId },
-          headers,
-        });
-        module = moduleResponse?.data?.result || courseModule;
-      } catch (err) {
-        console.warn(`Failed to fetch lessons for module ${courseModule.moduleId}`, err);
-      }
+    groupSections(rawModules).map(async ({ section, subModules }): Promise<SwadhaarModuleProgress> => {
+      const courseModule = { ...section, tracking: sectionTracking.get(section.moduleId) ?? section.tracking };
+      const lessonLists = await Promise.all([
+        fetchLessons(section.moduleId, section.lessons).then((l) => tagLessons(l, section.moduleId)),
+        ...subModules.map((sub: any, i: number) =>
+          fetchLessons(sub.moduleId, sub.lessons).then((l) => tagLessons(l, sub.moduleId, toSubSection(sub, i)))
+        ),
+      ]);
 
-      const lessons: SwadhaarLessonProgress[] = [...(module.lessons || [])].sort(byOrdering).map((lesson: any) => {
+      const lessons: SwadhaarLessonProgress[] = lessonLists.flat().map((lesson: any) => {
         const lessonStatus = toLessonStatus(lesson);
         const progress = clampPercent(lessonStatus.completionPercentage);
         return {
@@ -412,6 +552,7 @@ export const fetchSwadhaarUserCourseDetail = async (
           format: lesson.format,
           progress,
           status: lessonStatus.status === 2 ? 'completed' : lessonStatus.status === 1 ? 'in-progress' : 'locked',
+          ...(lesson._subSection ? { subSection: lesson._subSection } : {}),
         };
       });
       const progress =
@@ -544,7 +685,7 @@ export const fetchSwadhaarCourseTree = async (courseId: string) => {
   const course = await fetchCourseWithTracking(courseId, localStorage.getItem('userId') || '');
   const modules = await Promise.all(
     course.children.map(async (module: any) => {
-      const detail = await fetchSwadhaarModuleLessons(courseId, module.identifier);
+      const detail = await fetchSwadhaarModuleLessons(courseId, module.identifier, undefined, module.subSections);
       return { ...module, contentType: 'CourseUnit', children: detail.children, trackingStatus: detail.trackingStatus };
     })
   );
