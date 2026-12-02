@@ -1117,6 +1117,21 @@ export const updateLmsLesson = async (
  * Delete a lesson
  * DELETE /lms-service/v1/lessons/:lessonId?userId=:userId
  */
+/**
+ * Delete a section: the LMS archives the module and its lessons (learners no longer see them)
+ * DELETE /lms-service/v1/modules/:moduleId?userId=
+ */
+export const deleteModule = async (moduleId: string, userId: string): Promise<any> => {
+  try {
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    const response = await deleteApi(`${API_ENDPOINTS.lmsModules}/${moduleId}${query}`, undefined, getServiceHeaders());
+    return response?.data;
+  } catch (error) {
+    console.error(`Error in CourseService.deleteModule for ${moduleId}:`, error);
+    throw error;
+  }
+};
+
 export const deleteLmsLesson = async (
   lessonId: string,
   userId: string,

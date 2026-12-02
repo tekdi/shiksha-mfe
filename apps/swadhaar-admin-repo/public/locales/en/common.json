@@ -1947,5 +1947,32 @@
     "TYPE_FAQ": "FAQ",
     "TYPE_OBJECTIVES": "Objectives",
     "TYPE_SUMMARY": "Summary"
+  },
+  "COURSE_ITEMS": {
+    "OBJECTIVES": "Course Objectives",
+    "SUMMARY": "Summary",
+    "FAQ": "FAQs",
+    "ASSESSMENT": "Final Assessment",
+    "OBJECTIVES_PLACE": "shown first, before all sections",
+    "SUMMARY_PLACE": "shown after all sections",
+    "FAQ_PLACE": "shown after the summary",
+    "ASSESSMENT_PLACE": "always last",
+    "OBJECTIVES_ADD": "Add objectives",
+    "SUMMARY_ADD": "Add summary",
+    "FAQ_ADD": "Add FAQs",
+    "ASSESSMENT_ADD": "Add assessment",
+    "NOT_ADDED": "Not added yet",
+    "NOT_PUBLISHED": "not published",
+    "MOVE_NOTICE": "This course has {{items}} inside its sections. Move them to course-level items so learners always see them in the right place.",
+    "MOVE_BUTTON": "Move to course-level items",
+    "MOVE_TITLE": "Move to course-level items",
+    "MOVE_KEEP": "the section '{{section}}' becomes this item.",
+    "MOVE_NEW": "'{{blocks}}' moves out of '{{from}}' into a new item '{{to}}'.",
+    "MOVE_NOTE": "The same lessons are moved, not copied, so learner progress is kept. Other sections are not changed.",
+    "MOVED": "Moved to course-level items",
+    "MOVE_ERROR": "Could not move the blocks. Please try again.",
+    "DELETE_SECTION_CONFIRM": "Delete '{{name}}' and its lessons? Learners will no longer see it.",
+    "SECTION_DELETED": "'{{name}}' deleted",
+    "SECTION_DELETE_ERROR": "Could not delete the section."
   }
 }

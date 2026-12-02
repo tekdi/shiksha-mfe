@@ -54,6 +54,13 @@ import VideoLessonForm from '@/components/content/VideoLessonForm';
 import PdfLessonForm from '@/components/content/PdfLessonForm';
 import type { CreatedLessonItem } from '@/components/content/ContentFormParts';
 import useFormDraft from '@/hooks/useFormDraft';
+import {
+  COURSE_ITEM_SECTION_TITLES,
+  CourseItemKind,
+  isCourseItemKind,
+  normalizeCourseOrder,
+  setCourseItem,
+} from '@/utils/courseLevelItems';
 import DraftRestoredBanner from '@/components/common/DraftRestoredBanner';
 import AssessmentService from '@/services/AssessmentService';
 import { searchContentLibrary } from '@/services/ContentLibraryService';
@@ -641,10 +648,42 @@ interface HierarchySetters {
   attachedLessonIds: { current: Set<string> };
 }
 
-// Fill the form state from the loaded course hierarchy (new section, or the module being edited)
-const applyCourseHierarchy = (data: CourseHierarchy, moduleId: unknown, setters: HierarchySetters) => {
+const COURSE_ITEM_BLOCK_TYPES: Record<CourseItemKind, SectionBlockType> = {
+  objectives: 'OBJECTIVES',
+  summary: 'SUMMARY',
+  faq: 'FAQ',
+  assessment: 'ASSESSMENT',
+};
+
+/** The one block a new course-level item section opens with */
+const courseItemBlock = (kind: CourseItemKind): SectionBlock => {
+  const type = COURSE_ITEM_BLOCK_TYPES[kind];
+  return {
+    id: `blk-${kind}`,
+    type,
+    title: getDefaultBlockTitle(type),
+    text: '',
+    faqs: type === 'FAQ' ? [{ id: newFaqId(), question: '', answer: '' }] : undefined,
+  };
+};
+
+// Fill the form state from the loaded course hierarchy (new section, or the module being edited).
+// A new course-level item (Objectives / Summary / FAQ from the course page) opens with just that block.
+const applyCourseHierarchy = (
+  data: CourseHierarchy,
+  moduleId: unknown,
+  setters: HierarchySetters,
+  courseItem: CourseItemKind | null = null
+) => {
   setters.setCourse(data);
   const rawModules = data.modules || [];
+  if (courseItem && !findTargetModule(rawModules, moduleId)) {
+    setters.setBlocks([courseItemBlock(courseItem)]);
+    setters.setTitle(COURSE_ITEM_SECTION_TITLES[courseItem]);
+    setters.setDuration('');
+    setters.setSectionPrefix(`1.${rawModules.length + 1}`);
+    return;
+  }
 
   // If hierarchy modules is empty (e.g. modules: []), show ONLY ONE block default
   if (rawModules.length === 0) {
@@ -746,6 +785,8 @@ interface SaveContext {
   attachedLessonIds: Set<string>;
   notify: (severity: 'success' | 'error' | 'info', message: string) => void;
   redirect: (delayMs: number) => void;
+  /** After the module and its lessons are saved (course-level item and section order bookkeeping) */
+  afterSave?: (moduleId: string) => Promise<void>;
 }
 
 // Editing updates the module (PATCH); a new section creates it (POST). Draft and publish use the same call.
@@ -930,6 +971,15 @@ const saveSection = async (ctx: SaveContext, status: 'draft' | 'published') => {
 
     const moduleId = await createOrUpdateModule(ctx, status, effectiveTitle, descHtml, ordering);
     const failedAttach = await syncBlocksToModule(ctx, moduleId, status);
+    if (ctx.afterSave) {
+      try {
+        await ctx.afterSave(moduleId);
+      } catch (err) {
+        // The section itself is saved; only its place among the course-level items may be off until the course
+        // page reorders it
+        console.error('Failed to update the course-level items after saving the section:', err);
+      }
+    }
 
     // Persist module to localStorage so it is immediately visible in Course Details page
     saveModuleLocally(
@@ -2752,6 +2802,8 @@ export default function CreateSectionPage() {
   // Lessons already attached to the module being edited; only newly picked ones are attached on save
   const attachedLessonIds = useRef<Set<string>>(new Set());
   const editingModuleId = typeof router.query.moduleId === 'string' ? router.query.moduleId : '';
+  // "Add Objectives / Summary / FAQ" on the course page: a new section that becomes that course-level item
+  const courseItem = !editingModuleId && isCourseItemKind(router.query.courseItem) ? router.query.courseItem : null;
   const basePath = router.asPath.startsWith('/courses') ? '/courses' : '/content/courses';
 
   const [course, setCourse] = useState<CourseHierarchy | null>(null);
@@ -2804,12 +2856,12 @@ export default function CreateSectionPage() {
           setTitle,
           setDuration,
           attachedLessonIds,
-        })
+        }, courseItem)
       )
       .catch((err) => {
         console.error('Failed to load course details:', err);
       });
-  }, [courseId, router.query.moduleId]);
+  }, [courseId, router.query.moduleId, courseItem]);
 
   // Unsaved edits are kept in this browser until Save / Publish changes, then put back when the section reopens.
   // Uploads in progress are left out; a draft is kept only when the section differs from what was loaded.
@@ -2822,7 +2874,7 @@ export default function CreateSectionPage() {
     if (course && loadedSnapshot.current === null) loadedSnapshot.current = JSON.stringify(draftValues);
   }, [course, draftValues]);
   const sectionDraft = useFormDraft({
-    key: courseId ? `section:${courseId}:${editingModuleId || 'new'}` : null,
+    key: courseId ? `section:${courseId}:${editingModuleId || 'new'}${courseItem ? `:${courseItem}` : ''}` : null,
     values: draftValues,
     hasContent: loadedSnapshot.current !== null && JSON.stringify(draftValues) !== loadedSnapshot.current,
     ready: Boolean(course),
@@ -3043,6 +3095,8 @@ export default function CreateSectionPage() {
             setSnackbarSeverity(severity);
             setSnackbarMessage(message);
           },
+          afterSave: (moduleId) =>
+            courseItem ? setCourseItem(courseId, courseItem, moduleId) : normalizeCourseOrder(courseId),
           redirect: (delayMs) => {
             sectionDraft.clear();
             setTimeout(() => {

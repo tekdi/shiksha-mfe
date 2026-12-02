@@ -34,6 +34,7 @@ import AssessmentService from '@/services/AssessmentService';
 import { BankQuestion, fetchQuestionBank, mapBankQuestion } from '@/services/ContentLibraryService';
 import useUnsavedChangesGuard from '@/hooks/useUnsavedChangesGuard';
 import useFormDraft from '@/hooks/useFormDraft';
+import { normalizeCourseOrder, setCourseItem } from '@/utils/courseLevelItems';
 import DraftRestoredBanner from '@/components/common/DraftRestoredBanner';
 import {
   ContentFormHeader,
@@ -934,6 +935,10 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
       mediaContentSource: testId,
       ordering: (existing?.children?.length || 0) + 1,
     });
+    // From "Add Assessment" on the course page the section is the course's final assessment (always last);
+    // otherwise only the section order is checked
+    if (router.query.courseItem === 'assessment') await setCourseItem(courseId, 'assessment', moduleId);
+    else await normalizeCourseOrder(courseId);
   };
 
   const saveNewAssessment = async (): Promise<string> => {
