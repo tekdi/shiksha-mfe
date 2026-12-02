@@ -42,6 +42,7 @@ import {
   courseLanguageLabelKey,
   createTextLesson,
   deleteModule,
+  updateModule,
 } from '@/services/CourseService';
 import {
   COURSE_ITEM_KINDS,
@@ -58,6 +59,7 @@ import {
   saveSectionOrder,
   setCourseItem,
 } from '@/utils/courseLevelItems';
+import { subSectionPrefix } from '@/utils/subSections';
 import CourseVersionsCard from '@/components/content/CourseVersionsCard';
 import { getCoursePathway } from '@/services/PathwayService';
 import LifecycleChip from '@/components/common/LifecycleChip';
@@ -533,7 +535,13 @@ export default function CourseDetailsPage() {
     const target = sectionToDelete;
     setDeletingSection(true);
     try {
-      if (isLmsId(target.id)) await deleteModule(target.id, localStorage.getItem('userId') || '');
+      const userId = localStorage.getItem('userId') || '';
+      // The LMS archives only the module's own lessons, so its sub-sections are deleted first
+      const subSections = sections.find((s) => ((s as any).moduleId || s.identifier) === target.id)?.subSections || [];
+      for (const sub of subSections) {
+        if (isLmsId(sub.moduleId)) await deleteModule(sub.moduleId, userId);
+      }
+      if (isLmsId(target.id)) await deleteModule(target.id, userId);
       if (target.kind) await setCourseItem(courseId, target.kind, null);
       setToastSeverity('success');
       setToastMessage(t('COURSE_ITEMS.SECTION_DELETED', { name: target.name }));
@@ -587,7 +595,11 @@ export default function CourseDetailsPage() {
       ? course.audience.join(', ')
       : course?.audience || t('COURSES.DETAIL.DEFAULT_AUDIENCE');
   const languageText = t(courseLanguageLabelKey(course?.languageCode));
-  const totalLessons = sections.reduce((acc, s) => acc + (s.children?.length || 0), 0);
+  const totalLessons = sections.reduce(
+    (acc, s) =>
+      acc + (s.children?.length || 0) + (s.subSections || []).reduce((n, sub) => n + (sub.children?.length || 0), 0),
+    0
+  );
 
   const formatMinutes = (minutes?: number | null) =>
     minutes ? t('COURSES.DURATION_MIN', { count: minutes }) : undefined;
@@ -600,6 +612,24 @@ export default function CourseDetailsPage() {
   const handleAddSection = () => {
     const basePath = router.asPath.startsWith('/courses') ? '/courses' : '/content/courses';
     router.push(`${basePath}/${courseId}/sections/create`);
+  };
+
+  // "Add sub-section": the section editor opens a new sub-section (1.a, 1.b…) under this section
+  const handleAddSubSection = (section: CourseHierarchyChild) => {
+    const parentId = (section as any).moduleId || section.identifier;
+    const basePath = router.asPath.startsWith('/courses') ? '/courses' : '/content/courses';
+    router.push(`${basePath}/${courseId}/sections/create?parentId=${encodeURIComponent(parentId)}`);
+  };
+
+  // Move a sub-section within its section: PATCH /lms-service/v1/modules/:moduleId { ordering }
+  const handleMoveSubSection = (section: CourseHierarchyChild, index: number, direction: 'up' | 'down') => {
+    const moved = swapItems(section.subSections || [], index, direction);
+    if (!moved || reordering) return;
+    const withSubs = (subSections: CourseHierarchyChild[]) =>
+      sections.map((s) => (s.identifier === section.identifier ? { ...s, subSections } : s));
+    runReorder(withSubs(moved), async () =>
+      withSubs(await saveOrdering(moved, (s) => s.moduleId, (id, ordering) => updateModule(id, { ordering })))
+    );
   };
 
   // Opens the section editor (the same page as "Add Module / Section") on this module
@@ -696,6 +726,9 @@ export default function CourseDetailsPage() {
                     <Typography sx={{ fontSize: '13px', color: NEUTRAL.muted }}>
                       {section.duration ? `${t('COURSES.DURATION_MIN', { count: Number(section.duration) })} · ` : ''}
                       {getSectionSummary(section, t)}
+                      {section.subSections?.length
+                        ? ` · ${t('SUB_SECTIONS.COUNT', { count: section.subSections.length })}`
+                        : ''}
                     </Typography>
                   </Box>
 
@@ -873,6 +906,105 @@ export default function CourseDetailsPage() {
                                   </IconButton>
                                 </Tooltip>
                               )}
+                            </Box>
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
+
+                    {/* Sub-sections (1.a, 1.b…): learners get them after the section's own lessons, in this order */}
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 2, mb: 1 }}>
+                      <Typography
+                        variant="caption"
+                        sx={{ fontWeight: 700, textTransform: 'uppercase', color: NEUTRAL.muted, letterSpacing: '0.5px' }}
+                      >
+                        {t('SUB_SECTIONS.HEADING', { count: section.subSections?.length || 0 })}
+                      </Typography>
+                      {isLmsId((section as any).moduleId) && (
+                        <CommonButton
+                          variant="outlined"
+                          size="small"
+                          onClick={() => handleAddSubSection(section)}
+                          sx={{ ...SMALL_OUTLINED_BUTTON_SX, py: 0.3 }}
+                        >
+                          {t('SUB_SECTIONS.ADD')}
+                        </CommonButton>
+                      )}
+                    </Box>
+                    {(section.subSections || []).length === 0 ? (
+                      <Typography variant="body2" sx={{ color: NEUTRAL.subtle, fontSize: '13px' }}>
+                        {t('SUB_SECTIONS.NONE')}
+                      </Typography>
+                    ) : (
+                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                        {(section.subSections || []).map((sub, sIdx, subs) => (
+                          <Box
+                            key={sub.identifier}
+                            sx={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 1,
+                              p: 1.2,
+                              px: 2,
+                              borderRadius: '6px',
+                              backgroundColor: 'background.paper',
+                              border: '1px solid #E5E7EB',
+                              borderLeft: `3px solid ${BRAND.primary}`,
+                            }}
+                          >
+                            <Box sx={{ minWidth: 0 }}>
+                              <Typography sx={{ fontSize: '13px', fontWeight: 600, color: NEUTRAL.ink }}>
+                                {subSectionPrefix(String(idx + 1), sIdx)} · {sub.name}
+                              </Typography>
+                              <Typography sx={{ fontSize: '11px', color: NEUTRAL.muted }}>
+                                {sub.status === 'unpublished' ? `${t('COURSE_ITEMS.NOT_PUBLISHED')} · ` : ''}
+                                {getSectionSummary(sub, t)}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+                              {subs.length > 1 && (
+                                <>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={t('SUB_SECTIONS.MOVE_UP')}
+                                    disabled={sIdx === 0 || reordering}
+                                    onClick={() => handleMoveSubSection(section, sIdx, 'up')}
+                                    sx={REORDER_BUTTON_SX}
+                                  >
+                                    <KeyboardArrowUpIcon sx={{ fontSize: 16 }} />
+                                  </IconButton>
+                                  <IconButton
+                                    size="small"
+                                    aria-label={t('SUB_SECTIONS.MOVE_DOWN')}
+                                    disabled={sIdx === subs.length - 1 || reordering}
+                                    onClick={() => handleMoveSubSection(section, sIdx, 'down')}
+                                    sx={REORDER_BUTTON_SX}
+                                  >
+                                    <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />
+                                  </IconButton>
+                                </>
+                              )}
+                              <Tooltip title={t('COURSES.DETAIL.EDIT_CONTENT')}>
+                                <IconButton
+                                  size="small"
+                                  aria-label={t('COURSES.DETAIL.EDIT_CONTENT')}
+                                  onClick={() => handleEditSection(sub)}
+                                  sx={{ color: NEUTRAL.muted, '&:hover': { color: 'primary.main' } }}
+                                >
+                                  <EditOutlinedIcon sx={{ fontSize: 16 }} />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title={t('COMMON.DELETE')}>
+                                <IconButton
+                                  size="small"
+                                  aria-label={t('COMMON.DELETE')}
+                                  onClick={() => handleDeleteSection(sub)}
+                                  sx={{ color: '#BA1A1A', '&:hover': { backgroundColor: '#FEE2E2' } }}
+                                >
+                                  <DeleteOutlineIcon sx={{ fontSize: 16 }} />
+                                </IconButton>
+                              </Tooltip>
                             </Box>
                           </Box>
                         ))}

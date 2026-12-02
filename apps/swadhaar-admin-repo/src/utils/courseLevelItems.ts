@@ -180,7 +180,8 @@ export const planCourseItemMoves = (
 ): CourseItemMove[] => {
   const candidates = regularSections(sections, items).filter((s) => {
     const lessons = s.children || [];
-    return lessons.length > 0 && lessons.every((l) => courseItemKindOfLesson(l) !== null);
+    // A section with sub-sections is a content section, never a course-level item
+    return lessons.length > 0 && !(s.subSections || []).length && lessons.every((l) => courseItemKindOfLesson(l) !== null);
   });
   const moves: CourseItemMove[] = [];
   const sectionsKept = new Set<string>();

@@ -15,6 +15,7 @@ import ContentPreviewModal, { PreviewContentData } from '@/components/common/Con
 import { CourseHierarchyChild } from '@/services/CourseService';
 import { resolveMediaUrl } from '@/utils/API/APIEndpoints';
 import { BRAND, NEUTRAL } from '@/styles/customTheme';
+import { subSectionPrefix } from '@/utils/subSections';
 
 /**
  * Preview data for one LMS lesson: video / document URL from media.source, a test's id from
@@ -70,6 +71,12 @@ const isPublished = (status?: string) => !status || String(status).toLowerCase()
 const plainText = (html?: string) =>
   (html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 
+/** A section's lessons in learner order: its own, then each sub-section's (1.a, 1.b…) */
+const unitsOf = (section: CourseHierarchyChild): CourseHierarchyChild[] => [
+  ...(section.children || []),
+  ...(section.subSections || []).flatMap((sub) => sub.children || []),
+];
+
 interface FlatLesson {
   unit: CourseHierarchyChild;
   sectionIndex: number;
@@ -111,7 +118,7 @@ const CoursePreviewDialog: React.FC<CoursePreviewDialogProps> = ({
   const lessons: FlatLesson[] = useMemo(
     () =>
       sections.flatMap((section, sectionIndex) =>
-        (section.children || []).map((unit) => ({ unit, sectionIndex, sectionName: section.name }))
+        unitsOf(section).map((unit) => ({ unit, sectionIndex, sectionName: section.name }))
       ),
     [sections]
   );
@@ -230,7 +237,13 @@ const CoursePreviewDialog: React.FC<CoursePreviewDialogProps> = ({
           )}
           {sections.map((section, sectionIndex) => {
             const open_ = expanded[sectionIndex] ?? true;
-            const units = section.children || [];
+            const units = unitsOf(section);
+            // First lesson of each sub-section -> its heading ("1.a · name")
+            const subHeadings = new Map<CourseHierarchyChild, string>();
+            (section.subSections || []).forEach((sub, subIndex) => {
+              const first = sub.children?.[0];
+              if (first) subHeadings.set(first, `${subSectionPrefix(String(sectionIndex + 1), subIndex)} · ${sub.name}`);
+            });
             return (
               <Box key={section.identifier || sectionIndex}>
                 <Box
@@ -264,9 +277,15 @@ const CoursePreviewDialog: React.FC<CoursePreviewDialogProps> = ({
                   {units.map((unit) => {
                     const index = indexOf(unit);
                     const active = index === selected;
+                    const heading = subHeadings.get(unit);
                     return (
+                      <React.Fragment key={unit.lessonId || unit.identifier || index}>
+                      {heading && (
+                        <Typography sx={{ pl: 5, pr: 2, pt: 1, pb: 0.5, fontSize: 12, fontWeight: 600, color: NEUTRAL.muted }} noWrap>
+                          {heading}
+                        </Typography>
+                      )}
                       <Box
-                        key={unit.lessonId || unit.identifier || index}
                         role="button"
                         onClick={() => setSelected(index)}
                         onDoubleClick={() => play(index)}
@@ -298,6 +317,7 @@ const CoursePreviewDialog: React.FC<CoursePreviewDialogProps> = ({
                           <Chip size="small" label={t('COURSES.PREVIEW.UNPUBLISHED')} sx={{ height: 20, fontSize: 10 }} />
                         )}
                       </Box>
+                      </React.Fragment>
                     );
                   })}
                 </Collapse>
