@@ -4,8 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Typography } from '@mui/material';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
-import { SwadhaarBlockTypeIcon } from '@learner/components/Swadhaar/SwadhaarBlockTypeIcon';
-import { BLOCK_KIND_LABELS, SwadhaarBlockKind } from '@learner/utils/swadhaarProgression';
+import { SwadhaarBlockKind } from '@learner/utils/swadhaarProgression';
 
 const PRIMARY = '#E6873C';
 
@@ -97,12 +96,6 @@ export const TextLessonBlob: React.FC<TextLessonBlobProps> = ({ kind = 'text', h
     // The lesson player around this already shows the lesson title, so only the text and the button are shown here
     <Box sx={{ bgcolor: '#fff' }}>
       <Box sx={{ p: 2.5 }}>
-        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, px: 1.25, py: 0.4, mb: 2, borderRadius: '999px', bgcolor: 'rgba(230,135,60,0.1)' }}>
-          <SwadhaarBlockTypeIcon format="text_and_media" subFormat={kindSubFormat(kind)} size={16} color={PRIMARY} />
-          <Typography sx={{ fontSize: 11, fontWeight: 800, color: PRIMARY, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-            {BLOCK_KIND_LABELS[kind]}
-          </Typography>
-        </Box>
         {kind === 'faq' && faqItems.length > 0 ? (
           <Box>
             {faqItems.map((item, idx) => (
@@ -145,9 +138,5 @@ export const TextLessonBlob: React.FC<TextLessonBlobProps> = ({ kind = 'text', h
     </Box>
   );
 };
-
-/** subFormat of a text block kind, for its icon */
-const kindSubFormat = (kind: SwadhaarBlockKind): string =>
-  kind === 'text' || kind === 'lesson' ? 'text' : `text.${kind}`;
 
 export default TextLessonBlob;
