@@ -131,8 +131,8 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
   const metaRef = useRef<TestMeta>({ total: 0, passingPercent: 0 });
 
   /**
-   * The service answers F when it reads the pass mark as raw marks, so a score that passes by percentage is
-   * reported to the LMS lesson here; the lesson tracking is not updated by the service in that case.
+   * Marks the LMS lesson completed after a pass. Called on every pass: the assessment service updates the LMS
+   * only in the background (and not at all when it answered F for a score that passes by percentage).
    */
   const reportPassToLms = async (rawScore?: unknown) => {
     const attemptId = lessonAttemptRef.current;
@@ -214,8 +214,9 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
           setReviewMode(true);
           if (score !== undefined && total !== undefined) setLastScore(`${score} / ${total}`);
           else if (score !== undefined) setLastScore(String(score));
-          // The service may have recorded a fail for a score that passes by percentage: the lesson still completes
-          if (passed && String(last?.result ?? '').toUpperCase() !== 'P') {
+          // A pass always completes the lesson from here: the service's own LMS update runs in the background
+          // (and older tests may say F for a score that passes by percentage). Saving it again is harmless.
+          if (passed) {
             await reportPassToLms(score);
             onComplete();
           }
@@ -294,7 +295,9 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
       }
       // A failed attempt is recorded as submitted by the LMS, so only a pass unlocks the next lesson
       if (!failed && !underReview) {
-        if (String(result?.result ?? '').toUpperCase() !== 'P') await reportPassToLms(result?.score ?? result?.obtainedMarks);
+        // Save the pass before moving on: the service's own LMS update is fire-and-forget, so the progress
+        // reloaded after onComplete could otherwise still show the lesson unfinished
+        await reportPassToLms(result?.score ?? result?.obtainedMarks);
         onComplete();
       }
     } catch (err) {
