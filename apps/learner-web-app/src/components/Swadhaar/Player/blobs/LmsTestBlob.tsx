@@ -106,6 +106,12 @@ const hasFailed = (result: any): boolean => {
 
 const errorMessage = swadhaarErrorMessage;
 
+/** 2.00 -> "2"; keeps up to two decimals only when the mark is fractional */
+const fmt = (n: unknown): string => {
+  const v = Number(n);
+  return n === undefined || n === null || Number.isNaN(v) ? String(n ?? '') : String(Math.round(v * 100) / 100);
+};
+
 /** Lets the learner take an assessment lesson: read the questions, answer, and submit the attempt. */
 export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, courseId, moduleId, onComplete }) => {
   const [title, setTitle] = useState('');
@@ -116,6 +122,8 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<any>(null);
   const [currentQ, setCurrentQ] = useState(0);
+  // questionId -> answered correctly, from the answer sheet of the submitted attempt
+  const [correctMap, setCorrectMap] = useState<Record<string, boolean>>({});
   const openedAt = useRef(Date.now());
   // Attempt the answers are saved to: the learner's in-progress one, or one started once when the lesson opens
   const attemptIdRef = useRef<string | undefined>(undefined);
@@ -161,6 +169,7 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
     setAnswers({});
     setSubmitted(null);
     setCurrentQ(0);
+    setCorrectMap({});
     setLoadError(null);
     attemptIdRef.current = undefined;
     setAttemptNote(null);
@@ -199,7 +208,7 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
         const passed = passedByPercent(score, metaRef.current) ?? String(last?.result ?? '').toUpperCase() === 'P';
         if (!passed && status.canAttempt === true && (status.attemptsMade ?? 0) > 0) {
           // Last attempt failed: show its score with a Retake button
-          setSubmitted({ score, totalMarks: total, result: 'F', fromStatus: true });
+          setSubmitted({ score, totalMarks: total, result: 'F', fromStatus: true, attemptId: last?.attemptId });
           return {};
         }
         if (passed || status.canAttempt === false) {
@@ -212,8 +221,8 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
                 : 'You have no attempts left for this assessment.'
           );
           setReviewMode(true);
-          if (score !== undefined && total !== undefined) setLastScore(`${score} / ${total}`);
-          else if (score !== undefined) setLastScore(String(score));
+          if (score !== undefined && total !== undefined) setLastScore(`${fmt(score)} / ${fmt(total)}`);
+          else if (score !== undefined) setLastScore(fmt(score));
           // A pass always completes the lesson from here: the service's own LMS update runs in the background
           // (and older tests may say F for a score that passes by percentage). Saving it again is harmless.
           if (passed) {
@@ -249,6 +258,26 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
       cancelled = true;
     };
   }, [testId, lessonId, courseId, moduleId, retryKey]);
+
+  useEffect(() => {
+    const attemptId = submitted?.attemptId;
+    if (!attemptId) return;
+    let cancelled = false;
+    fetchSwadhaarAttemptAnswers(attemptId)
+      .then((sheet) => {
+        if (cancelled) return;
+        const list: any[] = Array.isArray(sheet) ? sheet : sheet?.answers || [];
+        const map: Record<string, boolean> = {};
+        list.forEach((a) => {
+          if (a?.questionId && typeof a.isCorrect === 'boolean') map[a.questionId] = a.isCorrect;
+        });
+        setCorrectMap(map);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [submitted?.attemptId]);
 
   const allAnswered = useMemo(
     () => Boolean(questions?.length) && questions!.every((q) => (answers[q.id] || []).length > 0),
@@ -287,11 +316,11 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
         const score = result?.score ?? result?.obtainedMarks;
         const total = metaRef.current.total || result?.totalMarks || result?.maxScore;
         setAttemptNote('You have passed this assessment.');
-        setLastScore(score !== undefined ? (total !== undefined ? `${score} / ${total}` : String(score)) : null);
+        setLastScore(score !== undefined ? (total !== undefined ? `${fmt(score)} / ${fmt(total)}` : fmt(score)) : null);
         setReviewMode(true);
-        setSubmitted({ score, totalMarks: total, result: 'P', passed: true });
+        setSubmitted({ score, totalMarks: total, result: 'P', passed: true, attemptId });
       } else {
-        setSubmitted(failed ? { ...result, result: 'F', totalMarks: metaRef.current.total || result?.totalMarks } : result);
+        setSubmitted(failed ? { ...result, result: 'F', totalMarks: metaRef.current.total || result?.totalMarks, attemptId } : { ...result, attemptId });
       }
       // A failed attempt is recorded as submitted by the LMS, so only a pass unlocks the next lesson
       if (!failed && !underReview) {
@@ -339,49 +368,102 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
     const score = submitted.score ?? submitted.obtainedMarks;
     const total = submitted.totalMarks ?? submitted.maxScore;
     const underReview = String(submitted.reviewStatus ?? '').toUpperCase() === 'P';
+    const failed = hasFailed(submitted);
+    const passed = !failed && !underReview;
+    const color = underReview ? '#3B82F6' : passed ? '#388E3C' : '#EF4444';
+    const known = questions.filter((qq) => correctMap[qq.id] !== undefined);
+    const correctCount = known.length ? known.filter((qq) => correctMap[qq.id]).length : undefined;
     return (
-      <Box sx={{ p: 3, textAlign: 'center', bgcolor: '#fff' }}>
-        <Typography sx={{ fontSize: 16, fontWeight: 700, color: '#1A1A1A', mb: 0.5 }}>
-          {underReview
-            ? 'Submitted for review'
-            : hasFailed(submitted)
-              ? `Not passed${score !== undefined ? ` – score ${score}` : ''}`
-              : 'Passed'}
-        </Typography>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, bgcolor: '#fff', p: 2 }}>
+        <Box sx={{ border: '1px solid #E5E7EB', borderRadius: '16px', bgcolor: '#F9FAFB', p: 4, textAlign: 'center' }}>
+          <Box sx={{ width: 96, height: 96, borderRadius: '50%', bgcolor: color, mx: 'auto', mb: 2, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {passed ? (
+              <svg width="42" height="42" viewBox="0 0 24 24" fill="none"><path d="M5 12L10 17L20 7" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            ) : (
+              <Typography sx={{ fontSize: 24, fontWeight: 900, color: '#fff' }}>
+                {underReview ? '…' : score !== undefined && total ? `${Math.round((Number(score) / Number(total)) * 100)}%` : '✕'}
+              </Typography>
+            )}
+          </Box>
+          <Typography sx={{ fontSize: 22, fontWeight: 800, color }}>
+            {underReview ? 'Submitted for review' : passed ? 'Quiz Passed!' : 'Not Passed'}
+          </Typography>
+          {!underReview && (
+            <Typography sx={{ fontSize: 13, color: '#6B7280', mt: 0.5 }}>
+              {passed
+                ? 'Great job!'
+                : `${metaRef.current.passingPercent ? `You need ${metaRef.current.passingPercent}% to pass. ` : ''}Retake this assessment to unlock the next lesson.`}
+            </Typography>
+          )}
+        </Box>
+
         {score !== undefined && total !== undefined && !underReview && (
-          <Typography sx={{ fontSize: 14, color: '#4B5563' }}>
-            Your score: {score} / {total}
-          </Typography>
+          <Box sx={{ border: '1px solid #E5E7EB', borderRadius: '16px', overflow: 'hidden' }}>
+            <Box sx={{ bgcolor: '#1C2B4A', px: 2, py: 1 }}>
+              <Typography sx={{ color: '#fff', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.8 }}>Results</Typography>
+            </Box>
+            <Box sx={{ p: 2, display: 'flex', justifyContent: 'space-around', textAlign: 'center' }}>
+              <Box>
+                <Typography sx={{ fontWeight: 800, fontSize: 24, color: '#1C2B4A' }}>
+                  {correctCount ?? fmt(score)}
+                  <Typography component="span" sx={{ fontSize: 14, color: '#9CA3AF', fontWeight: 600 }}>/{correctCount !== undefined ? questions.length : fmt(total)}</Typography>
+                </Typography>
+                <Typography sx={{ fontSize: 11, color: '#6B7280', fontWeight: 600 }}>Correct Answers</Typography>
+              </Box>
+              {correctCount !== undefined && (
+                <Box>
+                  <Typography sx={{ fontWeight: 800, fontSize: 24, color: '#1C2B4A' }}>{questions.length - correctCount}</Typography>
+                  <Typography sx={{ fontSize: 11, color: '#6B7280', fontWeight: 600 }}>Wrong Answers</Typography>
+                </Box>
+              )}
+              <Box>
+                <Typography sx={{ fontWeight: 800, fontSize: 24, color: '#1C2B4A' }}>
+                  {fmt(score)}<Typography component="span" sx={{ fontSize: 14, color: '#9CA3AF', fontWeight: 600 }}>/{fmt(total)}</Typography>
+                </Typography>
+                <Typography sx={{ fontSize: 11, color: '#6B7280', fontWeight: 600 }}>Score</Typography>
+              </Box>
+            </Box>
+          </Box>
         )}
-        {hasFailed(submitted) && !underReview && (
-          <Typography sx={{ fontSize: 13, color: '#6B7280', mt: 1 }}>
-            {metaRef.current.passingPercent ? `You need ${metaRef.current.passingPercent}% to pass. ` : ''}Retake this assessment to unlock the next lesson.
-          </Typography>
-        )}
-        {!hasFailed(submitted) && !underReview && (
+
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          {questions.map((qq, i) => {
+            const ok = correctMap[qq.id];
+            const chosen = qq.options.filter((o) => (answers[qq.id] || []).includes(o.id)).map((o) => o.text).join(', ');
+            return (
+              <Box key={qq.id} sx={{ border: '1px solid #E5E7EB', borderRadius: '16px', p: 2 }}>
+                <Typography sx={{ fontWeight: 800, fontSize: 15, color: '#1F2937' }}>Q{i + 1}: {qq.text}</Typography>
+                {chosen && <Typography sx={{ fontSize: 12, color: '#6B7280', mt: 0.5 }}>Your answer: {chosen}</Typography>}
+                {ok !== undefined && (
+                  <Typography sx={{ fontSize: 11, fontWeight: 700, mt: 0.5, color: ok ? '#4CAF50' : '#EF4444' }}>{ok ? 'Correct' : 'Incorrect'}</Typography>
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+
+        <Box sx={{ display: 'flex', gap: 1.5 }}>
           <Button
-            variant="outlined"
-            onClick={() => {
-              setCurrentQ(0);
-              setSubmitted(null);
-            }}
-            sx={{ mt: 2, borderColor: PRIMARY, color: PRIMARY, textTransform: 'none', fontWeight: 700 }}
+            fullWidth variant="outlined"
+            onClick={() => { setCurrentQ(0); setSubmitted(null); setReviewMode(true); }}
+            sx={{ borderColor: '#1C2B4A', color: '#1C2B4A', borderRadius: '12px', fontWeight: 700, textTransform: 'none', py: 1.5 }}
           >
-            Review Answers
+            Review
           </Button>
-        )}
-        {hasFailed(submitted) && !underReview && (
-          <Button
-            variant="contained"
-            onClick={() => {
-              forceStartRef.current = true;
-              setRetryKey((k) => k + 1);
-            }}
-            sx={{ mt: 2, bgcolor: PRIMARY, textTransform: 'none', fontWeight: 700, boxShadow: 'none' }}
-          >
-            Retake
-          </Button>
-        )}
+          {failed && !underReview ? (
+            <Button
+              fullWidth variant="contained"
+              onClick={() => { forceStartRef.current = true; setRetryKey((k) => k + 1); }}
+              sx={{ bgcolor: PRIMARY, borderRadius: '12px', textTransform: 'none', fontWeight: 700, py: 1.5, boxShadow: 'none' }}
+            >
+              Retake
+            </Button>
+          ) : passed ? (
+            <Button fullWidth variant="contained" disabled sx={{ borderRadius: '12px', textTransform: 'none', fontWeight: 700, py: 1.5, '&.Mui-disabled': { bgcolor: '#E5E7EB', color: '#9CA3AF' } }}>
+              Quiz Passed ✓
+            </Button>
+          ) : null}
+        </Box>
       </Box>
     );
   }
