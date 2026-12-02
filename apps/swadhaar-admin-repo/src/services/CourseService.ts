@@ -1,5 +1,6 @@
-import { API_ENDPOINTS } from '@/utils/API/APIEndpoints';
+import { API_ENDPOINTS, resolveMediaUrl, swadhaarMiddlewareUrl } from '@/utils/API/APIEndpoints';
 import { get, getBlob, post, patch, deleteApi } from './RestClient';
+import axiosInstance from './Interceptor';
 import { getServiceHeaders } from '@/utils/API/serviceHeaders';
 
 export interface CourseItem {
@@ -445,6 +446,8 @@ export const getCourseHierarchy = async (courseId: string): Promise<CourseHierar
         passingMarks: l.passingMarks,
         idealTime: l.idealTime,
         description: l.description,
+        // FAQ blocks keep their questions in params.faqs, Image blocks their alt text in params.alt
+        params: l.params,
       }));
 
       return {
@@ -970,13 +973,16 @@ export interface CreateTextLessonPayload {
   courseId: string;
   moduleId: string;
   ordering: number;
-  /** text.intro | text.hook | text.concept | text.analysis | text */
+  /** text.intro | text.hook | text.concept | text.analysis | text.objectives | text.summary | text.faq | text */
   subFormat: string;
   status: 'published' | 'unpublished';
+  /** FAQ block: { faqs: [{ question, answer }] } */
+  params?: Record<string, any>;
 }
 
 /**
- * Create a text lesson (an Intro, Hook, Concept, Analysis or Text block of a section); it needs no media file
+ * Create a text lesson (an Intro, Hook, Concept, Analysis, Objectives, Summary, FAQ or Text block of a section);
+ * it needs no media file
  * POST /lms-service/v1/lessons  { format: "text_and_media", mediaContentSubFormat: "text.hook", ... }
  */
 export const createTextLesson = async (
@@ -984,6 +990,67 @@ export const createTextLesson = async (
   customHeaders?: Record<string, string>
 ): Promise<any> => {
   return createLesson('text_and_media', subFormat, 'createTextLesson', payload, customHeaders);
+};
+
+export interface CreateImageLessonPayload {
+  title: string;
+  /** Caption, as HTML */
+  description?: string;
+  courseId: string;
+  moduleId: string;
+  ordering: number;
+  status: 'published' | 'unpublished';
+  /** url returned by uploadLessonImage */
+  mediaContentSource: string;
+  /** { alt } */
+  params?: Record<string, any>;
+}
+
+/**
+ * Create an image lesson (the Image block of a section)
+ * POST /lms-service/v1/lessons  { format: "image", mediaContentSubFormat: "image", mediaContentSource: url, ... }
+ */
+export const createImageLesson = async (
+  payload: CreateImageLessonPayload,
+  customHeaders?: Record<string, string>
+): Promise<any> => {
+  return createLesson('image', 'image', 'createImageLesson', payload, customHeaders);
+};
+
+export const IMAGE_UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+export const IMAGE_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Upload the picture of an Image block and return its url.
+ * POST /lms-service/v1/media/upload-image (multipart field "file"; JPEG / PNG / WebP / GIF, up to 10 MB)
+ */
+export const uploadLessonImage = async (
+  file: File,
+  onProgress?: (percent: number) => void,
+  customHeaders?: Record<string, string>
+): Promise<{ url: string; mediaId?: string; path?: string }> => {
+  try {
+    const form = new FormData();
+    form.append('file', file);
+    // The browser sets the multipart boundary itself
+    const headers = getServiceHeaders({ 'content-type': 'multipart/form-data', ...customHeaders });
+    const response = await axiosInstance.post(API_ENDPOINTS.lmsMediaUploadImage, form, {
+      headers,
+      onUploadProgress: (event) => {
+        if (onProgress && event.total) onProgress(Math.round((event.loaded * 100) / event.total));
+      },
+    });
+    const result = response?.data?.result ?? response?.data ?? {};
+    // path is /uploads/lessons/images/<file> (served by the LMS behind the middleware, like uploaded videos);
+    // url is the same file root-relative to the middleware host. The absolute URL is the lesson's media source.
+    let url = result.path ? resolveMediaUrl(result.path) : '';
+    if (!url && result.url) url = /^(https?:)?\/\//i.test(result.url) ? result.url : `${swadhaarMiddlewareUrl}${result.url}`;
+    if (!url) throw new Error('Upload did not return an image url.');
+    return { url, mediaId: result.mediaId, path: result.path };
+  } catch (error) {
+    console.error('Error in CourseService.uploadLessonImage:', error);
+    throw error;
+  }
 };
 
 /**

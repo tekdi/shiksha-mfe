@@ -8,17 +8,11 @@ import {
   Typography,
   Paper,
   Grid,
-  IconButton,
-  Tooltip,
   Alert,
   CircularProgress,
   Autocomplete,
   TextField
 } from '@mui/material';
-import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import AddIcon from '@mui/icons-material/Add';
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import nextI18NextConfig from '../../../../next-i18next.config.js';
@@ -38,11 +32,6 @@ import {
   linkCourseTranslation,
 } from '@/services/CourseService';
 
-
-interface ObjectiveItem {
-  id: string;
-  text: string;
-}
 
 const COURSES_LIST_PATH = '/content/courses';
 const DEFAULT_COHORT_ID = '8f6156bc-e298-41e7-a3f1-f4d4d23e51a7';
@@ -65,18 +54,6 @@ const CARD_HEADER_SX = {
 
 const CARD_TITLE_SX = { fontSize: '15px', fontWeight: 600, color: NEUTRAL.ink };
 
-const OBJECTIVE_MOVE_BUTTON_SX = {
-  width: 22,
-  height: 18,
-  padding: 0,
-  borderRadius: '3px',
-  border: `1px solid ${NEUTRAL.border}`,
-  backgroundColor: 'background.paper',
-  color: '#3D3B37',
-  '&:hover': { backgroundColor: '#F3F4F6' },
-  '&.Mui-disabled': { opacity: 0.35 },
-};
-
 export default function CreateCoursePage() {
   const router = useRouter();
   const { t } = useTranslation();
@@ -96,22 +73,6 @@ export default function CreateCoursePage() {
   // Fixed text shown to admins, not editable
   const howItWorks =
     'Complete each section and pass its assessment. Score 70% or above on the final assessment to progress to the next course…';
-  // Objectives List
-  const [objectives, setObjectives] = useState<ObjectiveItem[]>([
-    {
-      id: 'obj-1',
-      text: 'Enhanced understanding of Swadhaar FinAccess, what it does, and why its work matters…',
-    },
-    {
-      id: 'obj-2',
-      text: "Describe Swadhaar's reach, history, and values…",
-    },
-    {
-      id: 'obj-3',
-      text: 'Introduce and explain the Swadhaar Saathi Chatbot to clients…',
-    },
-  ]);
-
   // Language state (single select)
   // Language state (single select): LMS code en / hi / mr
   const [language, setLanguage] = useState<CourseLanguageCode | ''>('');
@@ -145,37 +106,6 @@ export default function CreateCoursePage() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  // Objectives reordering
-  const handleMoveObjective = (index: number, direction: 'up' | 'down') => {
-    const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= objectives.length) return;
-
-    const updated = [...objectives];
-    const temp = updated[index];
-    updated[index] = updated[targetIndex];
-    updated[targetIndex] = temp;
-    setObjectives(updated);
-  };
-
-  const handleUpdateObjective = (index: number, text: string) => {
-    setObjectives(objectives.map((obj, idx) => (idx === index ? { ...obj, text } : obj)));
-  };
-
-  const handleAddObjective = () => {
-    setObjectives((prev) => [
-      ...prev,
-      {
-        id: `obj-${Date.now()}`,
-        text: '',
-      },
-    ]);
-  };
-
-  const handleDeleteObjective = (index: number) => {
-    if (objectives.length <= 1) return;
-    setObjectives((prev) => prev.filter((_, idx) => idx !== index));
-  };
 
   // Save actions
   const validateForm = () => {
@@ -221,7 +151,6 @@ export default function CreateCoursePage() {
           assessmentDuration: assessmentDuration.trim(),
           deliveryMode: deliveryMode.trim(),
           howItWorks: howItWorks.trim(),
-          objectives: objectives.map((o) => o.text.trim()).filter(Boolean),
         },
          // Content language (LMS courses.language); the LMS also keeps params.language in step
         language,
@@ -369,7 +298,7 @@ export default function CreateCoursePage() {
 
       {/* 2-Column Layout */}
       <Grid container spacing={2.5}>
-        {/* Left Column (8 cols): Course Overview + Objectives */}
+        {/* Left Column (8 cols): Course Overview (objectives are an Objectives block in a section) */}
         <Grid item xs={12} lg={8}>
           {/* Card 1: Course Overview */}
           <Paper elevation={0} sx={{ ...CARD_SX, mb: 2.5 }}>
@@ -472,105 +401,6 @@ export default function CreateCoursePage() {
             </Box>
           </Paper>
 
-          {/* Card 2: Course Objectives */}
-          <Paper elevation={0} sx={CARD_SX}>
-            <Box
-              sx={{
-                ...CARD_HEADER_SX,
-                py: 1.5,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <Typography sx={CARD_TITLE_SX}>{t('COURSES.CREATE.COURSE_OBJECTIVES') || 'Course Objectives'}</Typography>
-              <CommonButton
-                variant="outlined"
-                size="small"
-                startIcon={<AddIcon sx={{ fontSize: 16 }} />}
-                onClick={handleAddObjective}
-                sx={{ fontSize: '12px', height: 30, px: 1.5, py: 0 }}
-              >
-                {t('COURSES.CREATE.ADD_OBJECTIVE') || 'Add Objective'}
-              </CommonButton>
-            </Box>
-
-            <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              {objectives.map((obj, index) => (
-                <Box
-                  key={obj.id}
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1.2,
-                  }}
-                >
-                  {/* Reorder Buttons Up/Down */}
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                    <Tooltip title={t('COURSES.MOVE_UP') || 'Move Up'}>
-                      <span>
-                        <IconButton
-                          size="small"
-                          aria-label={t('COURSES.MOVE_UP') || 'Move Up'}
-                          disabled={index === 0}
-                          onClick={() => handleMoveObjective(index, 'up')}
-                          sx={OBJECTIVE_MOVE_BUTTON_SX}
-                        >
-                          <KeyboardArrowUpIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                    <Tooltip title={t('COURSES.MOVE_DOWN') || 'Move Down'}>
-                      <span>
-                        <IconButton
-                          size="small"
-                          aria-label={t('COURSES.MOVE_DOWN') || 'Move Down'}
-                          disabled={index === objectives.length - 1}
-                          onClick={() => handleMoveObjective(index, 'down')}
-                          sx={OBJECTIVE_MOVE_BUTTON_SX}
-                        >
-                          <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </Box>
-
-                  {/* Objective Input */}
-                  <CommonTextField
-                    value={obj.text}
-                    onChange={(e) => handleUpdateObjective(index, e.target.value)}
-                    placeholder={
-                      t('COURSES.CREATE.OBJECTIVE_PLACEHOLDER', { number: index + 1 }) ||
-                      `Objective ${index + 1}`
-                    }
-                  />
-
-                  {/* Delete Objective button */}
-                  {objectives.length > 1 && (
-                    <Tooltip title={t('COURSES.CREATE.REMOVE_OBJECTIVE') || 'Remove Objective'}>
-                      <IconButton
-                        size="small"
-                        aria-label={t('COURSES.CREATE.REMOVE_OBJECTIVE') || 'Remove Objective'}
-                        onClick={() => handleDeleteObjective(index)}
-                        sx={{
-                          color: NEUTRAL.subtle,
-                          '&:hover': { color: '#DC2626', backgroundColor: '#FEE2E2' },
-                        }}
-                      >
-                        <DeleteOutlineIcon sx={{ fontSize: 18 }} />
-                      </IconButton>
-                    </Tooltip>
-                  )}
-                </Box>
-              ))}
-
-              {/* Bottom hint matching prototype */}
-              <Typography variant="caption" sx={{ color: NEUTRAL.subtle, fontSize: '12px', mt: 0.5 }}>
-                {t('COURSES.CREATE.MORE_IN_DOCUMENT', { count: objectives.length }) ||
-                  `${objectives.length} objectives configured`}
-              </Typography>
-            </Box>
-          </Paper>
         </Grid>
 
         {/* Right Column (4 cols): Cohort Settings + Image + Language + Added after saving */}

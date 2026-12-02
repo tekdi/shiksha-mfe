@@ -17,6 +17,7 @@ import {
   Dialog,
   Checkbox,
   CircularProgress,
+  LinearProgress,
 } from '@mui/material';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
@@ -26,6 +27,9 @@ import CloseIcon from '@mui/icons-material/Close';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import ImageIcon from '@mui/icons-material/Image';
+import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import { resolveMediaUrl } from '@/utils/API/APIEndpoints';
 import nextI18NextConfig from '../../../../../../next-i18next.config.js';
@@ -35,10 +39,19 @@ import {
   updateModule,
   updateLmsLesson,
   createTextLesson,
+  createImageLesson,
+  createTestLesson,
+  uploadLessonImage,
+  IMAGE_UPLOAD_TYPES,
+  IMAGE_UPLOAD_MAX_BYTES,
   CreateModulePayload,
   CourseHierarchy,
   getLmsLessons,
 } from '@/services/CourseService';
+import RichTextField from '@/components/content/RichTextField';
+import AssessmentBuilder, { CreatedAssessment, readHierarchyQuestions } from '@/components/content/AssessmentBuilder';
+import AssessmentService from '@/services/AssessmentService';
+import { searchContentLibrary } from '@/services/ContentLibraryService';
 
 export interface VideoItem {
   id: string;
@@ -49,15 +62,51 @@ export interface VideoItem {
   sourceUrl?: string;
 }
 
+export interface FaqItem {
+  id: string;
+  question: string;
+  /** HTML */
+  answer: string;
+}
+
+export type SectionBlockType =
+  | 'INTRO'
+  | 'HOOK'
+  | 'VIDEO WATCH'
+  | 'CONCEPT'
+  | 'ANALYSIS'
+  | 'TEXT'
+  | 'IMAGE'
+  | 'PDF'
+  | 'OBJECTIVES'
+  | 'SUMMARY'
+  | 'FAQ'
+  | 'ASSESSMENT';
+
 export interface SectionBlock {
   id: string;
   /** LMS lesson this block is, for PDFs picked from the library or lessons already in the module */
   lessonId?: string;
-  type: 'INTRO' | 'HOOK' | 'VIDEO WATCH' | 'CONCEPT' | 'ANALYSIS' | 'TEXT' | 'IMAGE' | 'PDF';
+  type: SectionBlockType;
+  /** Editable block title, saved as the lesson title (the type is read back from the subformat, never the title) */
+  title?: string;
+  /** Text blocks, image caption: HTML */
   text?: string;
   videos?: VideoItem[];
+  /** PDF: file url. Image: the uploaded image url as the LMS returned it */
   mediaUrl?: string;
   mediaName?: string;
+  /** FAQ block */
+  faqs?: FaqItem[];
+  /** Image block: alt text (params.alt) */
+  alt?: string;
+  /** Image block: upload progress 0-100 while uploading (not saved) */
+  uploadProgress?: number | null;
+  /** Assessment block: test id (lesson source) and, when known, its question count */
+  testId?: string;
+  testTitle?: string;
+  questionCount?: number;
+  testDescription?: string;
 }
 
 export interface ContentMediaItem {
@@ -137,31 +186,6 @@ const isPdfLesson = (l: any): boolean => {
   );
 };
 
-// Curated prototype Image illustrations
-const PROTOTYPE_IMAGES: ContentMediaItem[] = [
-  {
-    id: 'img-proto-1',
-    title: 'Financial Planning Cycle & Milestone Roadmap',
-    duration: 'Infographic',
-    url: 'https://aspire-leaders-assets-qa.s3.us-east-1.amazonaws.com/lms/modules/file_1793263413927_c5ac1a.png',
-    source: 'Asset Library',
-  },
-  {
-    id: 'img-proto-2',
-    title: 'Household Income vs Expense Distribution Chart',
-    duration: 'Diagram',
-    url: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80',
-    source: 'Chart Asset',
-  },
-  {
-    id: 'img-proto-3',
-    title: '50-30-20 Smart Budget Allocation Wheel',
-    duration: 'Graphic',
-    url: 'https://images.unsplash.com/photo-1579621970563-ebec7560ff3e?auto=format&fit=crop&w=600&q=80',
-    source: 'Graphic Asset',
-  },
-];
-
 const DEFAULT_INTRO_TEXT =
   'Now that you understand how financial planning helps households prepare for different needs and goals, the next step is to understand how families can manage their available income and expenses.';
 
@@ -187,47 +211,117 @@ const buildPdfBlock = (l: any, lIdx: number): SectionBlock => ({
   id: l.lessonId || `blk-pdf-${lIdx}-${Date.now()}`,
   lessonId: l.lessonId,
   type: 'PDF',
+  title: l.title || 'PDF Document',
   mediaName: l.title || 'PDF Document',
   mediaUrl: resolveMediaUrl(l.media?.path || l.media?.source || l.media?.url || l.mediaUrl || l.downloadUrl || ''),
   text: l.description || '',
 });
 
+// An Image block is an image lesson: the url is its media source (mediaContentSource), the caption its description
 const buildImageBlock = (l: any, lIdx: number): SectionBlock => ({
   id: l.lessonId || `blk-img-${lIdx}-${Date.now()}`,
   lessonId: l.lessonId,
   type: 'IMAGE',
-  mediaName: l.title || 'Image Illustration',
-  mediaUrl: l.media?.url || l.mediaUrl || l.downloadUrl || '',
+  title: l.title || 'Image',
+  mediaName: l.title || 'Image',
+  mediaUrl: l.media?.source || l.media?.path || l.media?.url || l.mediaUrl || '',
+  alt: l.params?.alt || '',
   text: l.description || '',
 });
 
-// [format keyword, block type, block id prefix] for text-only lesson formats, in match order
-const TEXT_LESSON_BLOCKS: Array<[string, SectionBlock['type'], string]> = [
-  ['hook', 'HOOK', 'hook'],
-  ['concept', 'CONCEPT', 'concept'],
-  ['analysis', 'ANALYSIS', 'analysis'],
-  ['intro', 'INTRO', 'intro'],
+// An Assessment block is a test lesson: the test id is its media source
+const buildAssessmentBlock = (l: any, lIdx: number): SectionBlock => ({
+  id: l.lessonId || `blk-test-${lIdx}-${Date.now()}`,
+  lessonId: l.lessonId,
+  type: 'ASSESSMENT',
+  title: l.title || 'Assessment',
+  testId: l.media?.source || l.media?.path || l.mediaContentSource || '',
+  testDescription: l.description || '',
+});
+
+// Subformat of the text lesson each text block is saved as (the editor reads the block type back from it)
+const TEXT_BLOCK_SUBFORMATS: Partial<Record<SectionBlockType, string>> = {
+  INTRO: 'text.intro',
+  HOOK: 'text.hook',
+  CONCEPT: 'text.concept',
+  ANALYSIS: 'text.analysis',
+  OBJECTIVES: 'text.objectives',
+  SUMMARY: 'text.summary',
+  FAQ: 'text.faq',
+  TEXT: 'text',
+};
+
+// Default block titles (saved as the lesson title unless the admin renames the block)
+const BLOCK_TITLES: Partial<Record<SectionBlockType, string>> = {
+  INTRO: 'Intro',
+  HOOK: 'Hook',
+  CONCEPT: 'Concept',
+  ANALYSIS: 'Analysis',
+  OBJECTIVES: 'Objectives',
+  SUMMARY: 'Summary',
+  FAQ: 'FAQ',
+  TEXT: 'Text',
+  IMAGE: 'Image',
+  ASSESSMENT: 'Assessment',
+  PDF: 'PDF',
+  'VIDEO WATCH': 'Video',
+};
+
+const getDefaultBlockTitle = (type: SectionBlockType): string => BLOCK_TITLES[type] || 'Text';
+
+const TEXT_SUBFORMAT_TO_TYPE: Record<string, SectionBlockType> = Object.fromEntries(
+  Object.entries(TEXT_BLOCK_SUBFORMATS).map(([type, subFormat]) => [subFormat, type as SectionBlockType])
+);
+
+// Older lessons: [subformat keyword, block type], in match order
+const LEGACY_TEXT_KEYWORDS: Array<[string, SectionBlockType]> = [
+  ['objectives', 'OBJECTIVES'],
+  ['summary', 'SUMMARY'],
+  ['faq', 'FAQ'],
+  ['hook', 'HOOK'],
+  ['concept', 'CONCEPT'],
+  ['analysis', 'ANALYSIS'],
+  ['intro', 'INTRO'],
 ];
 
-const buildTextBlock = (l: any, lIdx: number, fmt: string): SectionBlock => {
-  const match = TEXT_LESSON_BLOCKS.find(([keyword]) => fmt.includes(keyword));
-  const type = match ? match[1] : 'TEXT';
-  const prefix = match ? match[2] : 'txt';
+let faqSeq = 0;
+const newFaqId = () => `faq-${Date.now()}-${++faqSeq}`;
+
+const readFaqs = (raw: unknown): FaqItem[] =>
+  Array.isArray(raw)
+    ? raw.map((f: any) => ({ id: newFaqId(), question: String(f?.question ?? ''), answer: String(f?.answer ?? '') }))
+    : [];
+
+const buildTextBlock = (l: any, lIdx: number, subFormat: string): SectionBlock => {
+  const legacy = LEGACY_TEXT_KEYWORDS.find(([keyword]) => subFormat.includes(keyword));
+  const type: SectionBlockType = TEXT_SUBFORMAT_TO_TYPE[subFormat] ?? (legacy ? legacy[1] : 'TEXT');
   return {
-    id: l.lessonId || `blk-${prefix}-${lIdx}-${Date.now()}`,
+    id: l.lessonId || `blk-${type.toLowerCase()}-${lIdx}-${Date.now()}`,
     lessonId: l.lessonId,
     type,
-    text: l.description || l.title || '',
+    title: l.title || getDefaultBlockTitle(type),
+    text: type === 'FAQ' ? '' : l.description || '',
+    faqs: type === 'FAQ' ? readFaqs(l.params?.faqs) : undefined,
   };
 };
 
-// Map an LMS lesson of a module to an editor block based on its format
+/**
+ * Map an LMS lesson of a module to an editor block. The type comes from the lesson's format / subformat only,
+ * never from its title, so renamed blocks ("Hook 2", "Why budgets matter") load back as the right type.
+ */
 const mapLessonToBlock = (l: any, lIdx: number): SectionBlock => {
+  const format = String(l.format || '').toLowerCase();
+  const subFormat = String(l.subFormat || l.media?.subFormat || '').toLowerCase();
+  if (format === 'test' || subFormat === 'assessment') return buildAssessmentBlock(l, lIdx);
+  if (format === 'image' || subFormat === 'image') return buildImageBlock(l, lIdx);
+  if (format === 'video' || subFormat.includes('video') || subFormat.includes('youtube')) return buildVideoBlock(l, lIdx);
+  if (format === 'document' || format === 'pdf' || subFormat === 'pdf') return buildPdfBlock(l, lIdx);
+  if (format.includes('text') || subFormat.startsWith('text')) return buildTextBlock(l, lIdx, subFormat);
+  // Lessons with neither a known format nor subformat
   const fmt = getLessonFormat(l);
   if (fmt.includes('video')) return buildVideoBlock(l, lIdx);
   if (fmt.includes('pdf')) return buildPdfBlock(l, lIdx);
-  if (fmt.includes('image')) return buildImageBlock(l, lIdx);
-  return buildTextBlock(l, lIdx, fmt);
+  return buildTextBlock(l, lIdx, subFormat);
 };
 
 const getVideoDuration = (l: any): string => {
@@ -284,15 +378,15 @@ const createVideoItems = (selected: ContentMediaItem[], stamp: number): VideoIte
     sourceUrl: v.url,
   }));
 
-// Point an existing PDF / image block at the first selected library item
+// Point an existing PDF block at the first selected library item (that lesson then is the block)
 const replaceBlockMedia = (
   prev: SectionBlock[],
   targetBlockId: string,
   first: ContentMediaItem | undefined
 ): SectionBlock[] =>
   prev.map((b) =>
-    b.id === targetBlockId
-      ? { ...b, mediaName: first?.title || b.mediaName, mediaUrl: first?.url || b.mediaUrl }
+    b.id === targetBlockId && first
+      ? { ...b, lessonId: first.id, title: first.title, mediaName: first.title, mediaUrl: first.url || b.mediaUrl }
       : b
   );
 
@@ -324,28 +418,12 @@ const addPdfsToBlocks = (
     id: `blk-pdf-${stamp}-${idx}`,
     lessonId: p.id,
     type: 'PDF',
+    title: p.title,
     mediaName: p.title,
     mediaUrl: p.url,
     text: '',
   }));
   return [...prev, ...newPdfBlocks];
-};
-
-const addImagesToBlocks = (
-  prev: SectionBlock[],
-  selected: ContentMediaItem[],
-  targetBlockId: string | null,
-  stamp: number
-): SectionBlock[] => {
-  if (targetBlockId) return replaceBlockMedia(prev, targetBlockId, selected[0]);
-  const newImgBlocks: SectionBlock[] = selected.map((img, idx) => ({
-    id: `blk-img-${stamp}-${idx}`,
-    type: 'IMAGE',
-    mediaName: img.title,
-    mediaUrl: img.url,
-    text: '',
-  }));
-  return [...prev, ...newImgBlocks];
 };
 
 const slugify = (text: string): string => {
@@ -442,23 +520,6 @@ const collectBlockLessonIds = (blocks: SectionBlock[]): string[] =>
     .flatMap((b) => (b.type === 'VIDEO WATCH' ? (b.videos || []).map((v) => v.lessonId) : [b.lessonId]))
     .filter((lessonId): lessonId is string => Boolean(lessonId));
 
-// Subformat of the text lesson each text block is saved as (the editor reads the block type back from it)
-const TEXT_BLOCK_SUBFORMATS: Partial<Record<SectionBlock['type'], string>> = {
-  INTRO: 'text.intro',
-  HOOK: 'text.hook',
-  CONCEPT: 'text.concept',
-  ANALYSIS: 'text.analysis',
-  TEXT: 'text',
-};
-
-const BLOCK_TITLES: Partial<Record<SectionBlock['type'], string>> = {
-  INTRO: 'Intro',
-  HOOK: 'Hook',
-  CONCEPT: 'Concept',
-  ANALYSIS: 'Analysis',
-  TEXT: 'Text',
-};
-
 const toLessonHtml = (text: string): string => (text.trim().startsWith('<') ? text : `<p>${text}</p>`);
 
 // Dates formatted as YYYY-MM-DDT00:00:00Z matching Aspire LMS standard
@@ -484,25 +545,24 @@ const stripHtmlTags = (html: string): string => {
   return out + html.slice(i);
 };
 
-const MEDIA_BLOCK_TYPES = new Set<SectionBlock['type']>(['VIDEO WATCH', 'PDF', 'IMAGE']);
+// Blocks with their own body; every other block is a rich-text block
+const NON_TEXT_BLOCK_TYPES = new Set<SectionBlockType>(['VIDEO WATCH', 'PDF', 'IMAGE', 'FAQ', 'ASSESSMENT']);
 
-type MediaTab = 'videos' | 'pdfs' | 'images';
+type MediaTab = 'videos' | 'pdfs';
 
-const MEDIA_TAB_TITLES: Record<MediaTab, string> = { videos: 'Videos', pdfs: 'PDFs', images: 'Media' };
+const MEDIA_TAB_TITLES: Record<MediaTab, string> = { videos: 'Videos', pdfs: 'PDFs' };
 
 const MEDIA_SEARCH_PLACEHOLDERS: Record<MediaTab, string> = {
   videos: 'Search published video lessons...',
   pdfs: 'Search published PDF documents...',
-  images: 'Search the content library...',
 };
 
-const MEDIA_TAB_BLOCK_NAMES: Record<MediaTab, string> = { videos: 'Video Watch', pdfs: 'PDF', images: 'Image' };
+const MEDIA_TAB_BLOCK_NAMES: Record<MediaTab, string> = { videos: 'Video Watch', pdfs: 'PDF' };
 
 // [empty label, singular, plural] of the "Add" button per media tab
 const MEDIA_ADD_LABELS: Record<MediaTab, [string, string, string]> = {
   videos: ['Add videos', 'video', 'videos'],
   pdfs: ['Add PDFs', 'PDF', 'PDFs'],
-  images: ['Add images', 'image', 'images'],
 };
 
 const getAddMediaLabel = (tab: MediaTab, selectedCount: number): string => {
@@ -527,9 +587,13 @@ const BADGE_STYLES: Record<string, { backgroundColor: string; color: string }> =
   'VIDEO WATCH': { backgroundColor: '#FCE7F3', color: '#9D174D' },
   PDF: { backgroundColor: '#FEE2E2', color: '#991B1B' },
   IMAGE: { backgroundColor: '#E0F2FE', color: '#075985' },
+  OBJECTIVES: { backgroundColor: '#DCFCE7', color: '#166534' },
+  SUMMARY: { backgroundColor: '#CCFBF1', color: '#115E59' },
+  FAQ: { backgroundColor: '#FFEDD5', color: '#9A3412' },
+  ASSESSMENT: { backgroundColor: '#EDE9FE', color: '#5B21B6' },
 };
 
-const getBadgeStyle = (type: SectionBlock['type']) => BADGE_STYLES[type] ?? DEFAULT_BADGE_STYLE;
+const getBadgeStyle = (type: SectionBlockType) => BADGE_STYLES[type] ?? DEFAULT_BADGE_STYLE;
 
 const DEFAULT_PLACEHOLDER = 'Enter text content here...';
 
@@ -540,7 +604,17 @@ const BLOCK_PLACEHOLDERS: Record<string, string> = {
   ANALYSIS: 'Analysis: Provide breakdown of numbers, comparisons, or practical case study...',
 };
 
-const getPlaceholder = (type: SectionBlock['type']) => BLOCK_PLACEHOLDERS[type] ?? DEFAULT_PLACEHOLDER;
+// Translated placeholders of the newer text blocks
+const BLOCK_PLACEHOLDER_KEYS: Partial<Record<SectionBlockType, string>> = {
+  OBJECTIVES: 'SECTION_BLOCKS.OBJECTIVES_PLACEHOLDER',
+  SUMMARY: 'SECTION_BLOCKS.SUMMARY_PLACEHOLDER',
+};
+
+const getPlaceholder = (type: SectionBlockType, t: (key: string) => string) => {
+  const key = BLOCK_PLACEHOLDER_KEYS[type];
+  if (key) return t(key);
+  return BLOCK_PLACEHOLDERS[type] ?? DEFAULT_PLACEHOLDER;
+};
 
 const renameVideoInBlocks = (
   blocks: SectionBlock[],
@@ -569,7 +643,7 @@ const applyCourseHierarchy = (data: CourseHierarchy, moduleId: unknown, setters:
 
   // If hierarchy modules is empty (e.g. modules: []), show ONLY ONE block default
   if (rawModules.length === 0) {
-    setters.setBlocks([{ id: 'blk-text', type: 'TEXT', text: DEFAULT_INTRO_TEXT }]);
+    setters.setBlocks([{ id: 'blk-text', type: 'TEXT', title: getDefaultBlockTitle('TEXT'), text: DEFAULT_INTRO_TEXT }]);
     setters.setSectionPrefix('1.1');
     setters.setTitle('');
     setters.setDuration('');
@@ -638,14 +712,12 @@ const ADD_MEDIA_TO_BLOCKS: Record<
 > = {
   videos: addVideosToBlocks,
   pdfs: addPdfsToBlocks,
-  images: addImagesToBlocks,
 };
 
 // Block types that open the media picker instead of adding a text block
-const MEDIA_TAB_FOR_BLOCK_TYPE: Partial<Record<SectionBlock['type'], MediaTab>> = {
+const MEDIA_TAB_FOR_BLOCK_TYPE: Partial<Record<SectionBlockType, MediaTab>> = {
   'VIDEO WATCH': 'videos',
   PDF: 'pdfs',
-  IMAGE: 'images',
 };
 
 // Swap a block with its neighbour; null when the move is out of range
@@ -709,41 +781,125 @@ const createOrUpdateModule = async (
   return moduleId;
 };
 
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const isBlankHtml = (html: string): boolean => !stripHtmlTags(html).replace(/&nbsp;/g, ' ').trim();
+
+/** FAQ pairs that have a question, as saved in params.faqs */
+const toSavedFaqs = (faqs: FaqItem[] = []) =>
+  faqs
+    .filter((f) => f.question.trim())
+    .map((f) => ({ question: f.question.trim(), answer: isBlankHtml(f.answer) ? '' : toLessonHtml(f.answer) }));
+
+/** HTML rendering of an FAQ block, saved as the lesson description (for clients that do not read params.faqs) */
+const faqsToHtml = (faqs: Array<{ question: string; answer: string }>): string =>
+  faqs.map((f) => `<h4>${escapeHtml(f.question)}</h4>${f.answer || ''}`).join('');
+
+/** The title a block is saved under: the admin's title, else the default for its type */
+const getBlockSaveTitle = (block: SectionBlock): string => block.title?.trim() || getDefaultBlockTitle(block.type);
+
+/** Why the blocks cannot be saved yet (i18n key), or null */
+const getBlocksValidationKey = (blocks: SectionBlock[]): string | null => {
+  if (blocks.some((b) => b.type === 'IMAGE' && typeof b.uploadProgress === 'number')) {
+    return 'SECTION_BLOCKS.IMAGE_UPLOAD_PENDING';
+  }
+  if (blocks.some((b) => b.type === 'IMAGE' && !b.mediaUrl)) return 'SECTION_BLOCKS.IMAGE_MISSING';
+  if (blocks.some((b) => b.type === 'ASSESSMENT' && !b.testId)) return 'SECTION_BLOCKS.ASSESSMENT_MISSING';
+  return null;
+};
+
 /**
  * Saves the blocks as the lessons of the module, in block order (ordering = position + 1):
- * a text block becomes a text lesson (POST /lessons, or PATCH when it already is one), a video, PDF or image block
- * is linked to the module and given its position, and a lesson whose block was removed is unlinked from the module.
- * Returns how many lessons could not be saved.
+ * a text block (Intro, Hook, Concept, Analysis, Objectives, Summary, FAQ, Text) becomes a text lesson, an Image block
+ * an image lesson and an Assessment block a test lesson (POST /lessons, or PATCH when the block already is one);
+ * a video or PDF block is linked to the module and given its position, and a lesson whose block was removed is
+ * unlinked from the module. Returns how many lessons could not be saved.
  */
 const syncBlocksToModule = async (
   ctx: SaveContext,
   moduleId: string,
   status: 'draft' | 'published'
 ): Promise<number> => {
-  const apiStatus = status === 'draft' ? 'unpublished' : 'published';
+  const apiStatus: 'unpublished' | 'published' = status === 'draft' ? 'unpublished' : 'published';
   const link = { courseId: ctx.courseId, moduleId };
   let position = 0;
   const tasks: Array<() => Promise<unknown>> = [];
 
   ctx.blocks.forEach((block) => {
+    const title = getBlockSaveTitle(block);
+    const lessonId = block.lessonId;
+
     const subFormat = TEXT_BLOCK_SUBFORMATS[block.type];
     if (subFormat) {
       const ordering = ++position;
-      const description = toLessonHtml(block.text || '');
-      const title = `${BLOCK_TITLES[block.type] || 'Text'} ${ordering}`;
-      if (block.lessonId) {
-        tasks.push(() => updateLmsLesson(block.lessonId as string, { ...link, title, description, ordering, status: apiStatus }));
-      } else {
-        tasks.push(() => createTextLesson({ ...link, title, description, ordering, subFormat, status: apiStatus }));
-      }
+      const faqs = block.type === 'FAQ' ? toSavedFaqs(block.faqs) : undefined;
+      const description = faqs ? faqsToHtml(faqs) : toLessonHtml(block.text || '');
+      const params = faqs ? { faqs } : undefined;
+      const fields = { ...link, title, description, ordering, status: apiStatus, ...(params ? { params } : {}) };
+      tasks.push(() =>
+        lessonId ? updateLmsLesson(lessonId, fields) : createTextLesson({ ...fields, subFormat })
+      );
       return;
     }
-    const lessonIds = block.type === 'VIDEO WATCH' ? (block.videos || []).map((v) => v.lessonId) : [block.lessonId];
-    lessonIds.forEach((lessonId) => {
-      if (!lessonId) return;
+
+    if (block.type === 'IMAGE') {
       const ordering = ++position;
-      tasks.push(() => updateLmsLesson(lessonId, { ...link, ordering }));
-    });
+      const caption = block.text && !isBlankHtml(block.text) ? toLessonHtml(block.text) : '';
+      const fields = {
+        ...link,
+        title,
+        description: caption,
+        ordering,
+        status: apiStatus,
+        mediaContentSource: block.mediaUrl || '',
+        params: { alt: block.alt?.trim() || '' },
+      };
+      tasks.push(() =>
+        lessonId
+          ? updateLmsLesson(lessonId, { ...fields, mediaContentSubFormat: 'image' })
+          : createImageLesson(fields)
+      );
+      return;
+    }
+
+    if (block.type === 'ASSESSMENT') {
+      const ordering = ++position;
+      const testId = block.testId || '';
+      // Same lesson as the course page's assessment section creates (format test, subformat assessment), here
+      // inside this section at this position
+      tasks.push(() =>
+        lessonId
+          ? updateLmsLesson(lessonId, { ...link, title, ordering, status: apiStatus, mediaContentSource: testId })
+          : createTestLesson({
+              ...link,
+              title,
+              description: block.testDescription || undefined,
+              ordering,
+              status: apiStatus,
+              mediaContentSource: testId,
+            })
+      );
+      return;
+    }
+
+    if (block.type === 'VIDEO WATCH') {
+      (block.videos || []).forEach((video) => {
+        if (!video.lessonId) return;
+        const ordering = ++position;
+        const videoTitle = video.title?.trim();
+        tasks.push(() =>
+          updateLmsLesson(video.lessonId as string, { ...link, ordering, ...(videoTitle ? { title: videoTitle } : {}) })
+        );
+      });
+      return;
+    }
+
+    // PDF picked from the library: linked to the module under the block title
+    if (!lessonId) return;
+    const ordering = ++position;
+    const pdfTitle = block.title?.trim();
+    tasks.push(() => updateLmsLesson(lessonId, { ...link, ordering, ...(pdfTitle ? { title: pdfTitle } : {}) }));
   });
 
   const results = await Promise.allSettled(tasks.map((task) => task()));
@@ -1044,29 +1200,6 @@ const MediaPickerDialog = ({
         >
           PDFs ({libraryPdfs.length})
         </Button>
-        {mediaActiveTab === 'images' && (
-          <Button
-            role="tab"
-            aria-selected={true}
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              height: 40,
-              padding: '0 14px',
-              border: 'none',
-              borderBottom: '2px solid #1F1E1C',
-              borderRadius: 0,
-              backgroundColor: 'transparent',
-              fontFamily: "'IBM Plex Sans', sans-serif",
-              fontSize: '14px',
-              fontWeight: 500,
-              color: '#1F1E1C',
-              textTransform: 'none',
-            }}
-          >
-            Images
-          </Button>
-        )}
       </Box>
 
       {/* Quick Create Buttons on Right */}
@@ -1613,161 +1746,528 @@ const PdfBlockBody = ({ block, handleOpenMediaDialog, handleUpdateBlockText }: P
   </Box>
 );
 
+const SMALL_ACTION_BUTTON_SX = {
+  borderColor: '#BDB9B1',
+  color: '#1F1E1C',
+  fontSize: '12px',
+  textTransform: 'none',
+  borderRadius: '6px',
+  backgroundColor: '#FFFFFF',
+  whiteSpace: 'nowrap',
+  '&:hover': { borderColor: '#1F1E1C', backgroundColor: '#F9F9F8' },
+} as const;
+
+const SMALL_ICON_BUTTON_SX = {
+  width: 26,
+  height: 26,
+  borderRadius: '6px',
+  border: '1px solid #D6D3CC',
+  color: '#3D3B37',
+  p: 0,
+  '&.Mui-disabled': { opacity: 0.3 },
+} as const;
+
+type UpdateBlock = (blockId: string, patch: Partial<SectionBlock>) => void;
+
+/** Why an image was not uploaded: an i18n key (client-side checks) or the server's message */
+type ImageUploadError = { key: string } | { message: string };
+type HandleImageFile = (blockId: string, file: File) => Promise<ImageUploadError | null>;
+
 interface ImageBlockBodyProps {
   block: SectionBlock;
-  handleOpenMediaDialog: OpenMediaDialog;
-  handleUpdateBlockText: (blockId: string, newText: string) => void;
+  /** Checks and uploads the file; resolves to the error, or null when the image was uploaded */
+  handleImageFile: HandleImageFile;
+  handleUpdateBlock: UpdateBlock;
 }
 
-const ImageBlockBody = ({ block, handleOpenMediaDialog, handleUpdateBlockText }: ImageBlockBodyProps) => (
-  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-    <Box
-      sx={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: 1.5,
-        p: '12px 14px',
-        border: '1px solid #ECEAE5',
-        borderRadius: '8px',
-        backgroundColor: '#FFFFFF',
-      }}
-    >
-      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
-        {block.mediaUrl ? (
-          <Box
-            component="img"
-            src={block.mediaUrl}
-            alt={block.mediaName || 'Image'}
-            sx={{
-              width: 58,
-              height: 44,
-              borderRadius: '4px',
-              objectFit: 'cover',
-              border: '1px solid #ECEAE5',
-            }}
-          />
-        ) : (
-          <Box
-            sx={{
-              width: 58,
-              height: 44,
-              borderRadius: '4px',
-              backgroundColor: '#E0F2FE',
-              color: '#075985',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <ImageIcon sx={{ fontSize: 24 }} />
-          </Box>
-        )}
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.3 }}>
-          <Typography sx={{ fontSize: '14px', fontWeight: 600, color: '#1F1E1C' }}>
-            {block.mediaName || 'Image Illustration'}
-          </Typography>
-          <Typography sx={{ fontSize: '12px', color: '#6B6862' }}>
-            Image asset attached to section
-          </Typography>
-        </Box>
-      </Box>
+// Image block: upload (JPEG / PNG / WebP / GIF, up to 10 MB), preview, alt text and a rich-text caption
+const ImageBlockBody = ({ block, handleImageFile, handleUpdateBlock }: ImageBlockBodyProps) => {
+  const { t } = useTranslation();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<ImageUploadError | null>(null);
+  const uploading = typeof block.uploadProgress === 'number';
+  const previewUrl = block.mediaUrl ? resolveMediaUrl(block.mediaUrl) : '';
 
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={() => handleOpenMediaDialog('images', block.id)}
+  const handlePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError(null);
+    setUploadError(await handleImageFile(block.id, file));
+  };
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={IMAGE_UPLOAD_TYPES.join(',')}
+        hidden
+        onChange={handlePick}
+      />
+      <Box
         sx={{
-          borderColor: '#BDB9B1',
-          color: '#1F1E1C',
-          fontSize: '12px',
-          textTransform: 'none',
-          borderRadius: '6px',
-          '&:hover': { borderColor: '#1F1E1C' },
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 1.5,
+          p: '12px 14px',
+          border: '1px solid #ECEAE5',
+          borderRadius: '8px',
+          backgroundColor: '#FFFFFF',
+          flexWrap: 'wrap',
         }}
       >
-        Change Image
-      </Button>
-    </Box>
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', minWidth: 0 }}>
+          {previewUrl ? (
+            <Box
+              component="img"
+              src={previewUrl}
+              alt={block.alt || block.title || ''}
+              sx={{ width: 120, height: 80, borderRadius: '4px', objectFit: 'cover', border: '1px solid #ECEAE5' }}
+            />
+          ) : (
+            <Box
+              sx={{
+                width: 120,
+                height: 80,
+                borderRadius: '4px',
+                backgroundColor: '#E0F2FE',
+                color: '#075985',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <ImageIcon sx={{ fontSize: 28 }} />
+            </Box>
+          )}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.3, minWidth: 0 }}>
+            <Typography sx={{ fontSize: '14px', fontWeight: 600, color: '#1F1E1C', wordBreak: 'break-all' }}>
+              {block.mediaName || (block.mediaUrl ? block.title : t('SECTION_BLOCKS.IMAGE_NONE'))}
+            </Typography>
+            <Typography sx={{ fontSize: '12px', color: '#6B6862' }}>
+              {uploading
+                ? t('SECTION_BLOCKS.IMAGE_UPLOADING', { percent: block.uploadProgress })
+                : t('SECTION_BLOCKS.IMAGE_HINT')}
+            </Typography>
+          </Box>
+        </Box>
 
-    <BlockNoteField
-      placeholder="Optional caption, image explanation, or key takeaway..."
-      value={block.text || ''}
-      onChange={(text) => handleUpdateBlockText(block.id, text)}
-    />
-  </Box>
-);
+        <Button
+          variant="outlined"
+          size="small"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+          sx={SMALL_ACTION_BUTTON_SX}
+        >
+          {uploading && <CircularProgress size={14} sx={{ mr: 1, color: '#1F1E1C' }} />}
+          {block.mediaUrl ? t('SECTION_BLOCKS.IMAGE_REPLACE') : t('SECTION_BLOCKS.IMAGE_UPLOAD')}
+        </Button>
+        {uploading && (
+          <LinearProgress variant="determinate" value={block.uploadProgress ?? 0} sx={{ width: '100%', borderRadius: 2 }} />
+        )}
+      </Box>
+
+      {uploadError && (
+        <Alert severity="error" onClose={() => setUploadError(null)} sx={{ py: 0 }}>
+          {'key' in uploadError ? t(uploadError.key) : uploadError.message}
+        </Alert>
+      )}
+
+      <TextField
+        size="small"
+        fullWidth
+        label={t('SECTION_BLOCKS.IMAGE_ALT_LABEL')}
+        placeholder={t('SECTION_BLOCKS.IMAGE_ALT_PLACEHOLDER')}
+        value={block.alt || ''}
+        onChange={(e) => handleUpdateBlock(block.id, { alt: e.target.value })}
+      />
+      <RichTextField
+        key={`${block.id}-caption`}
+        placeholder={t('SECTION_BLOCKS.IMAGE_CAPTION_PLACEHOLDER')}
+        value={block.text || ''}
+        onChange={(html) => handleUpdateBlock(block.id, { text: html })}
+        minHeight={64}
+      />
+    </Box>
+  );
+};
 
 interface TextBlockBodyProps {
   block: SectionBlock;
   handleUpdateBlockText: (blockId: string, newText: string) => void;
 }
 
-const TextBlockBody = ({ block, handleUpdateBlockText }: TextBlockBodyProps) => (
-  <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-    {/* Formatting Toolbar */}
-    <Box
-      sx={{
-        display: 'flex',
-        gap: 1.5,
-        fontSize: '12px',
-        fontWeight: 600,
-        color: '#6B6862',
-        py: 0.8,
-        px: 1.5,
-        border: '1px solid #ECEAE5',
-        borderBottom: 'none',
-        borderRadius: '6px 6px 0 0',
-        backgroundColor: '#FAF9F6',
-        userSelect: 'none',
-      }}
-    >
-      <Typography
-        component="span"
-        sx={{ fontWeight: 700, fontSize: '13px', cursor: 'pointer', '&:hover': { color: '#1F1E1C' } }}
-      >
-        B
-      </Typography>
-      <Typography
-        component="span"
-        sx={{ fontStyle: 'italic', fontSize: '13px', cursor: 'pointer', '&:hover': { color: '#1F1E1C' } }}
-      >
-        I
-      </Typography>
-      <Typography
-        component="span"
-        sx={{ textDecoration: 'underline', fontSize: '13px', cursor: 'pointer', '&:hover': { color: '#1F1E1C' } }}
-      >
-        U
-      </Typography>
-      <Typography
-        component="span"
-        sx={{ fontSize: '13px', cursor: 'pointer', '&:hover': { color: '#1F1E1C' } }}
-      >
-        • List
-      </Typography>
-      <Typography
-        component="span"
-        sx={{ fontSize: '13px', cursor: 'pointer', '&:hover': { color: '#1F1E1C' } }}
-      >
-        Link
-      </Typography>
-    </Box>
-
-    <BlockNoteField
-      placeholder={getPlaceholder(block.type)}
+// Intro, Hook, Concept, Analysis, Objectives, Summary and Text blocks: one rich-text editor (HTML)
+const TextBlockBody = ({ block, handleUpdateBlockText }: TextBlockBodyProps) => {
+  const { t } = useTranslation();
+  return (
+    <RichTextField
+      key={`${block.id}-text`}
+      placeholder={getPlaceholder(block.type, t)}
       value={block.text || ''}
-      onChange={(text) => handleUpdateBlockText(block.id, text)}
-      borderRadius="0 0 6px 6px"
+      onChange={(html) => handleUpdateBlockText(block.id, html)}
     />
-  </Box>
-);
+  );
+};
 
-const BLOCK_TYPE_BUTTONS: Array<[type: SectionBlock['type'], label: string]> = [
+interface FaqBlockBodyProps {
+  block: SectionBlock;
+  handleUpdateBlock: UpdateBlock;
+}
+
+// FAQ block: question / answer pairs (answer is rich text) that can be added, removed and reordered
+const FaqBlockBody = ({ block, handleUpdateBlock }: FaqBlockBodyProps) => {
+  const { t } = useTranslation();
+  const faqs = block.faqs || [];
+  const setFaqs = (next: FaqItem[]) => handleUpdateBlock(block.id, { faqs: next });
+  const updateFaq = (id: string, patch: Partial<FaqItem>) =>
+    setFaqs(faqs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  const moveFaq = (index: number, direction: 'up' | 'down') => {
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (target < 0 || target >= faqs.length) return;
+    const next = [...faqs];
+    [next[index], next[target]] = [next[target], next[index]];
+    setFaqs(next);
+  };
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {faqs.length === 0 && (
+        <Typography sx={{ fontSize: '13px', color: '#6B6862' }}>{t('SECTION_BLOCKS.FAQ_EMPTY')}</Typography>
+      )}
+      {faqs.map((faq, index) => (
+        <Box
+          key={faq.id}
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 1,
+            p: '12px 14px',
+            border: '1px solid #ECEAE5',
+            borderRadius: '8px',
+            backgroundColor: '#FAF9F6',
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+            <Typography sx={{ fontSize: '12px', fontWeight: 600, color: '#6B6862' }}>
+              {t('SECTION_BLOCKS.FAQ_QUESTION_N', { n: index + 1 })}
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 0.5 }}>
+              <IconButton
+                size="small"
+                disabled={index === 0}
+                aria-label={t('SECTION_BLOCKS.FAQ_MOVE_UP')}
+                onClick={() => moveFaq(index, 'up')}
+                sx={SMALL_ICON_BUTTON_SX}
+              >
+                <KeyboardArrowUpIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+              <IconButton
+                size="small"
+                disabled={index === faqs.length - 1}
+                aria-label={t('SECTION_BLOCKS.FAQ_MOVE_DOWN')}
+                onClick={() => moveFaq(index, 'down')}
+                sx={SMALL_ICON_BUTTON_SX}
+              >
+                <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+              <Tooltip title={t('SECTION_BLOCKS.FAQ_REMOVE')}>
+                <IconButton
+                  size="small"
+                  aria-label={t('SECTION_BLOCKS.FAQ_REMOVE')}
+                  onClick={() => setFaqs(faqs.filter((f) => f.id !== faq.id))}
+                  sx={{ color: '#9F1239', width: 26, height: 26, '&:hover': { backgroundColor: '#FEE2E2' } }}
+                >
+                  <RemoveCircleOutlineIcon sx={{ fontSize: 17 }} />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          </Box>
+          <TextField
+            size="small"
+            fullWidth
+            placeholder={t('SECTION_BLOCKS.FAQ_QUESTION_PLACEHOLDER')}
+            value={faq.question}
+            onChange={(e) => updateFaq(faq.id, { question: e.target.value })}
+            sx={{ '& .MuiOutlinedInput-root': { backgroundColor: '#FFFFFF' } }}
+          />
+          <RichTextField
+            key={`${faq.id}-answer`}
+            placeholder={t('SECTION_BLOCKS.FAQ_ANSWER_PLACEHOLDER')}
+            value={faq.answer}
+            onChange={(html) => updateFaq(faq.id, { answer: html })}
+            minHeight={64}
+          />
+        </Box>
+      ))}
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => setFaqs([...faqs, { id: newFaqId(), question: '', answer: '' }])}
+        sx={{ ...SMALL_ACTION_BUTTON_SX, alignSelf: 'flex-start' }}
+      >
+        {t('SECTION_BLOCKS.FAQ_ADD')}
+      </Button>
+    </Box>
+  );
+};
+
+type AssessmentDialogMode = 'create' | 'pick';
+
+interface AssessmentBlockBodyProps {
+  block: SectionBlock;
+  handleUpdateBlock: UpdateBlock;
+  handleOpenAssessmentDialog: (blockId: string, mode: AssessmentDialogMode) => void;
+}
+
+// Assessment block: a new MCQ made in the assessment builder, or an existing assessment
+const AssessmentBlockBody = ({ block, handleUpdateBlock, handleOpenAssessmentDialog }: AssessmentBlockBodyProps) => {
+  const { t } = useTranslation();
+
+  // A block loaded from a saved lesson only has the test id: read its name and question count
+  useEffect(() => {
+    if (!block.testId || block.questionCount !== undefined) return undefined;
+    let cancelled = false;
+    AssessmentService.getTestHierarchy(block.testId)
+      .then((res) => {
+        if (cancelled) return;
+        const root = res?.result?.test ?? res?.result ?? {};
+        handleUpdateBlock(block.id, {
+          questionCount: readHierarchyQuestions(res).questions.length,
+          testTitle: block.testTitle || root.title || root.name || undefined,
+        });
+      })
+      .catch((err) => console.error('Could not read the assessment of the block:', err));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [block.testId, block.questionCount]);
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      {block.testId ? (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            p: '12px 14px',
+            border: '1px solid #ECEAE5',
+            borderRadius: '8px',
+            backgroundColor: '#FFFFFF',
+          }}
+        >
+          <Box
+            sx={{
+              width: 44,
+              height: 44,
+              borderRadius: '4px',
+              backgroundColor: '#EDE9FE',
+              color: '#5B21B6',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <QuizOutlinedIcon sx={{ fontSize: 22 }} />
+          </Box>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.3, minWidth: 0, flexGrow: 1 }}>
+            <Typography sx={{ fontSize: '14px', fontWeight: 600, color: '#1F1E1C' }}>
+              {block.testTitle || block.title}
+            </Typography>
+            <Typography sx={{ fontSize: '12px', color: '#6B6862' }}>
+              {block.questionCount === undefined
+                ? t('SECTION_BLOCKS.ASSESSMENT_LOADING')
+                : t('SECTION_BLOCKS.ASSESSMENT_QUESTIONS', { count: block.questionCount })}
+            </Typography>
+          </Box>
+          <Tooltip title={t('SECTION_BLOCKS.ASSESSMENT_OPEN')}>
+            <IconButton
+              size="small"
+              component="a"
+              href={`/content/assessments/${encodeURIComponent(block.testId)}`}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t('SECTION_BLOCKS.ASSESSMENT_OPEN')}
+              sx={{ color: '#6B6862', '&:hover': { color: '#1F1E1C' } }}
+            >
+              <OpenInNewIcon sx={{ fontSize: 17 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      ) : (
+        <Typography sx={{ fontSize: '13px', color: '#6B6862' }}>{t('SECTION_BLOCKS.ASSESSMENT_EMPTY')}</Typography>
+      )}
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={() => handleOpenAssessmentDialog(block.id, 'create')}
+          sx={SMALL_ACTION_BUTTON_SX}
+        >
+          {t('SECTION_BLOCKS.ASSESSMENT_CREATE')}
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={() => handleOpenAssessmentDialog(block.id, 'pick')}
+          sx={SMALL_ACTION_BUTTON_SX}
+        >
+          {block.testId ? t('SECTION_BLOCKS.ASSESSMENT_CHANGE') : t('SECTION_BLOCKS.ASSESSMENT_PICK')}
+        </Button>
+      </Box>
+    </Box>
+  );
+};
+
+interface PickedAssessment {
+  testId: string;
+  title: string;
+  description?: string;
+  questionCount?: number;
+}
+
+interface AssessmentPickerDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onSelect: (assessment: PickedAssessment) => void;
+}
+
+// Search the published assessments (tests) and pick one for an Assessment block
+const AssessmentPickerDialog = ({ open, onClose, onSelect }: AssessmentPickerDialogProps) => {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState('');
+  const [items, setItems] = useState<PickedAssessment[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      searchContentLibrary({ tab: 'assessments', query, limit: 20, offset: 0 })
+        .then((res) => {
+          if (cancelled) return;
+          setItems(
+            res.content.map((c: any) => ({
+              testId: c.identifier,
+              title: c.title || c.name,
+              description: c.description || undefined,
+              questionCount: c.questionsCount,
+            }))
+          );
+        })
+        .catch((err) => {
+          console.error('Failed to search assessments:', err);
+          if (!cancelled) setItems([]);
+        })
+        .finally(() => !cancelled && setLoading(false));
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  useEffect(() => {
+    if (open) setSelectedId(null);
+  }, [open]);
+
+  const selected = items.find((i) => i.testId === selectedId);
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: '10px' } }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: '20px 24px 8px' }}>
+        <Typography sx={{ fontSize: '18px', fontWeight: 600, color: '#1F1E1C' }}>
+          {t('SECTION_BLOCKS.PICK_TITLE')}
+        </Typography>
+        <IconButton aria-label={t('SECTION_BLOCKS.CANCEL')} onClick={onClose} sx={{ width: 32, height: 32 }}>
+          <CloseIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Box>
+      <Box sx={{ p: '8px 24px 16px', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <TextField
+          size="small"
+          fullWidth
+          autoFocus
+          placeholder={t('SECTION_BLOCKS.PICK_SEARCH')}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <Box sx={{ border: '1px solid #D6D3CC', borderRadius: '8px', maxHeight: 320, overflowY: 'auto' }}>
+          {loading && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', p: 3 }}>
+              <CircularProgress size={22} />
+            </Box>
+          )}
+          {!loading && items.length === 0 && (
+            <Typography sx={{ p: 3, textAlign: 'center', fontSize: '14px', color: '#6B6862' }}>
+              {t('SECTION_BLOCKS.PICK_EMPTY')}
+            </Typography>
+          )}
+          {!loading &&
+            items.map((item, idx) => (
+              <Box
+                key={item.testId}
+                role="button"
+                onClick={() => setSelectedId(item.testId)}
+                onDoubleClick={() => onSelect(item)}
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  p: '10px 14px',
+                  cursor: 'pointer',
+                  borderBottom: idx === items.length - 1 ? 'none' : '1px solid #ECEAE5',
+                  backgroundColor: item.testId === selectedId ? '#F5F4EE' : '#FFFFFF',
+                  '&:hover': { backgroundColor: '#F9F9F8' },
+                }}
+              >
+                <Typography sx={{ fontSize: '14px', color: '#1F1E1C', fontWeight: item.testId === selectedId ? 600 : 400 }}>
+                  {item.title}
+                </Typography>
+                <Typography sx={{ fontSize: '12px', color: '#6B6862', whiteSpace: 'nowrap' }}>
+                  {t('SECTION_BLOCKS.ASSESSMENT_QUESTIONS', { count: item.questionCount ?? 0 })}
+                </Typography>
+              </Box>
+            ))}
+        </Box>
+      </Box>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1.2, p: '16px 24px', borderTop: '1px solid #ECEAE5' }}>
+        <Button variant="outlined" onClick={onClose} sx={SMALL_ACTION_BUTTON_SX}>
+          {t('SECTION_BLOCKS.CANCEL')}
+        </Button>
+        <Button
+          variant="contained"
+          disabled={!selected}
+          onClick={() => selected && onSelect(selected)}
+          sx={{ textTransform: 'none', backgroundColor: '#1F1E1C', boxShadow: 'none', '&:hover': { backgroundColor: '#000000' } }}
+        >
+          {t('SECTION_BLOCKS.PICK_SELECT')}
+        </Button>
+      </Box>
+    </Dialog>
+  );
+};
+
+const BLOCK_TYPE_BUTTONS: Array<[type: SectionBlockType, label: string]> = [
   ['TEXT', 'Text'],
   ['HOOK', 'Hook'],
   ['CONCEPT', 'Concept'],
   ['ANALYSIS', 'Analysis'],
+];
+
+// Newer block types, with translated button labels
+const MORE_BLOCK_TYPE_BUTTONS: Array<[type: SectionBlockType, labelKey: string]> = [
+  ['OBJECTIVES', 'SECTION_BLOCKS.TYPE_OBJECTIVES'],
+  ['SUMMARY', 'SECTION_BLOCKS.TYPE_SUMMARY'],
+  ['FAQ', 'SECTION_BLOCKS.TYPE_FAQ'],
+  ['ASSESSMENT', 'SECTION_BLOCKS.TYPE_ASSESSMENT'],
 ];
 
 const BlockTypeButton = ({ label, onClick }: { label: string; onClick: () => void }) => (
@@ -1860,6 +2360,9 @@ interface BlockCardProps {
   handleUpdateBlockText: (blockId: string, newText: string) => void;
   handleEditVideoTitle: (blockId: string, video: VideoItem) => void;
   handleRemoveVideo: (blockId: string, videoId: string) => void;
+  handleUpdateBlock: UpdateBlock;
+  handleImageFile: HandleImageFile;
+  handleOpenAssessmentDialog: (blockId: string, mode: AssessmentDialogMode) => void;
 }
 
 const BlockCard = ({
@@ -1873,8 +2376,14 @@ const BlockCard = ({
   handleUpdateBlockText,
   handleEditVideoTitle,
   handleRemoveVideo,
+  handleUpdateBlock,
+  handleImageFile,
+  handleOpenAssessmentDialog,
 }: BlockCardProps) => {
+  const { t } = useTranslation();
   const badgeStyle = getBadgeStyle(block.type);
+  // A Video Watch block holds several video lessons, each with its own title
+  const hasTitle = block.type !== 'VIDEO WATCH';
 
   return (
     <Box key={block.id} sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
@@ -1934,23 +2443,38 @@ const BlockCard = ({
           gap: 1.5,
         }}
       >
-        {/* Block Header: Type Badge + Remove Button */}
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography
-            component="span"
-            sx={{
-              fontFamily: 'monospace',
-              fontWeight: 600,
-              fontSize: '11px',
-              letterSpacing: '0.06em',
-              borderRadius: '4px',
-              py: 0.5,
-              px: 1,
-              ...badgeStyle,
-            }}
-          >
-            {block.type}
-          </Typography>
+        {/* Block Header: Type Badge + Title + Remove Button */}
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2, flexGrow: 1, minWidth: 0 }}>
+            <Typography
+              component="span"
+              sx={{
+                fontFamily: 'monospace',
+                fontWeight: 600,
+                fontSize: '11px',
+                letterSpacing: '0.06em',
+                borderRadius: '4px',
+                py: 0.5,
+                px: 1,
+                whiteSpace: 'nowrap',
+                ...badgeStyle,
+              }}
+            >
+              {block.type}
+            </Typography>
+            {hasTitle && (
+              <TextField
+                size="small"
+                variant="standard"
+                fullWidth
+                value={block.title ?? getDefaultBlockTitle(block.type)}
+                placeholder={getDefaultBlockTitle(block.type)}
+                onChange={(e) => handleUpdateBlock(block.id, { title: e.target.value })}
+                inputProps={{ 'aria-label': t('SECTION_BLOCKS.BLOCK_TITLE'), maxLength: 200 }}
+                sx={{ '& .MuiInputBase-input': { fontSize: '14px', fontWeight: 600, color: '#1F1E1C' } }}
+              />
+            )}
+          </Box>
 
           <IconButton
             size="small"
@@ -1984,13 +2508,17 @@ const BlockCard = ({
           />
         )}
         {block.type === 'IMAGE' && (
-          <ImageBlockBody
+          <ImageBlockBody block={block} handleImageFile={handleImageFile} handleUpdateBlock={handleUpdateBlock} />
+        )}
+        {block.type === 'FAQ' && <FaqBlockBody block={block} handleUpdateBlock={handleUpdateBlock} />}
+        {block.type === 'ASSESSMENT' && (
+          <AssessmentBlockBody
             block={block}
-            handleOpenMediaDialog={handleOpenMediaDialog}
-            handleUpdateBlockText={handleUpdateBlockText}
+            handleUpdateBlock={handleUpdateBlock}
+            handleOpenAssessmentDialog={handleOpenAssessmentDialog}
           />
         )}
-        {!MEDIA_BLOCK_TYPES.has(block.type) && (
+        {!NON_TEXT_BLOCK_TYPES.has(block.type) && (
           <TextBlockBody
             block={block}
             handleUpdateBlockText={handleUpdateBlockText}
@@ -2211,6 +2739,7 @@ const SectionHeader = ({
 
 export default function CreateSectionPage() {
   const router = useRouter();
+  const { t } = useTranslation();
   const { id } = router.query;
   const courseId = typeof id === 'string' ? id : '';
   // Lessons already attached to the module being edited; only newly picked ones are attached on save
@@ -2230,9 +2759,13 @@ export default function CreateSectionPage() {
     {
       id: 'blk-text',
       type: 'TEXT',
+      title: getDefaultBlockTitle('TEXT'),
       text: DEFAULT_INTRO_TEXT,
     },
   ]);
+
+  // Assessment block whose builder ("create") or picker ("pick") is open
+  const [assessmentDialog, setAssessmentDialog] = useState<{ blockId: string; mode: AssessmentDialogMode } | null>(null);
 
   // Saving state & Notifications
   const [saveLoading, setSaveLoading] = useState<boolean>(false);
@@ -2242,7 +2775,7 @@ export default function CreateSectionPage() {
 
   // Media Picker Dialog State (matching prototype L4b)
   const [mediaDialogOpen, setMediaDialogOpen] = useState<boolean>(false);
-  const [mediaActiveTab, setMediaActiveTab] = useState<'videos' | 'pdfs' | 'images'>('videos');
+  const [mediaActiveTab, setMediaActiveTab] = useState<MediaTab>('videos');
   const [mediaSearchQuery, setMediaSearchQuery] = useState<string>('');
   const [targetBlockIdForMedia, setTargetBlockIdForMedia] = useState<string | null>(null);
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
@@ -2250,7 +2783,6 @@ export default function CreateSectionPage() {
   // Content items state
   const [libraryVideos, setLibraryVideos] = useState<ContentMediaItem[]>(FALLBACK_VIDEOS);
   const [libraryPdfs, setLibraryPdfs] = useState<ContentMediaItem[]>(FALLBACK_PDFS);
-  const [libraryImages] = useState<ContentMediaItem[]>(PROTOTYPE_IMAGES);
   const [mediaLoading, setMediaLoading] = useState<boolean>(false);
 
   // Load Course Hierarchy & Details
@@ -2281,7 +2813,7 @@ export default function CreateSectionPage() {
     fetchLessonsFromApi();
   }, [fetchLessonsFromApi]);
 
-  const handleOpenMediaDialog = (tab: 'videos' | 'pdfs' | 'images', blockId?: string) => {
+  const handleOpenMediaDialog = (tab: MediaTab, blockId?: string) => {
     setMediaActiveTab(tab);
     setTargetBlockIdForMedia(blockId || null);
     setSelectedMediaIds([]);
@@ -2300,10 +2832,9 @@ export default function CreateSectionPage() {
     const libraries: Record<MediaTab, ContentMediaItem[]> = {
       videos: libraryVideos,
       pdfs: libraryPdfs,
-      images: libraryImages,
     };
     return filterMediaItems(libraries[mediaActiveTab], mediaSearchQuery);
-  }, [mediaActiveTab, libraryVideos, libraryPdfs, libraryImages, mediaSearchQuery]);
+  }, [mediaActiveTab, libraryVideos, libraryPdfs, mediaSearchQuery]);
 
   const handleAddSelectedMedia = () => {
     if (selectedMediaIds.length === 0) return;
@@ -2311,7 +2842,6 @@ export default function CreateSectionPage() {
     const libraries: Record<MediaTab, ContentMediaItem[]> = {
       videos: libraryVideos,
       pdfs: libraryPdfs,
-      images: libraryImages,
     };
     const selected = libraries[mediaActiveTab].filter((item) => selectedMediaIds.includes(item.id));
     const addToBlocks = ADD_MEDIA_TO_BLOCKS[mediaActiveTab];
@@ -2330,11 +2860,11 @@ export default function CreateSectionPage() {
   };
 
   const handleRemoveBlock = (blockId: string) => {
-    setBlocks(blocks.filter((b) => b.id !== blockId));
+    setBlocks((prev) => prev.filter((b) => b.id !== blockId));
   };
 
   const handleUpdateBlockText = (blockId: string, newText: string) => {
-    setBlocks(blocks.map((b) => (b.id === blockId ? { ...b, text: newText } : b)));
+    setBlocks((prev) => prev.map((b) => (b.id === blockId ? { ...b, text: newText } : b)));
   };
 
   const handleEditVideoTitle = (blockId: string, video: VideoItem) => {
@@ -2352,35 +2882,91 @@ export default function CreateSectionPage() {
     );
   };
 
-  // Add Block functions
-  const handleAddBlock = () => {
-    const newBlock: SectionBlock = {
-      id: `blk-${Date.now()}`,
-      type: 'TEXT',
-      text: '',
-    };
-    setBlocks([...blocks, newBlock]);
+  // Merge changes into one block (functional update, so uploads and async loads never overwrite newer edits)
+  const handleUpdateBlock: UpdateBlock = useCallback((blockId: string, patch: Partial<SectionBlock>) => {
+    setBlocks((prev) => prev.map((b) => (b.id === blockId ? { ...b, ...patch } : b)));
+  }, []);
+
+  // Image block: check type and size, then POST /lms-service/v1/media/upload-image with progress
+  const handleImageFile: HandleImageFile = async (blockId, file) => {
+    if (!IMAGE_UPLOAD_TYPES.includes(file.type)) return { key: 'SECTION_BLOCKS.IMAGE_TYPE_ERROR' };
+    if (file.size > IMAGE_UPLOAD_MAX_BYTES) return { key: 'SECTION_BLOCKS.IMAGE_SIZE_ERROR' };
+    handleUpdateBlock(blockId, { uploadProgress: 0 });
+    try {
+      const { url } = await uploadLessonImage(file, (percent) => handleUpdateBlock(blockId, { uploadProgress: percent }));
+      handleUpdateBlock(blockId, { mediaUrl: url, mediaName: file.name, uploadProgress: null });
+      return null;
+    } catch (err: any) {
+      handleUpdateBlock(blockId, { uploadProgress: null });
+      // 400: no file / wrong type / "File too large. Maximum size is 10 MB." - shown as the server words it
+      const data = err?.response?.data;
+      const serverMessage = data?.params?.errmsg || data?.message || data?.error;
+      return typeof serverMessage === 'string' && serverMessage
+        ? { message: serverMessage }
+        : { key: 'SECTION_BLOCKS.IMAGE_UPLOAD_ERROR' };
+    }
   };
 
-  const handleAddBlockType = (type: SectionBlock['type']) => {
+  const handleOpenAssessmentDialog = (blockId: string, mode: AssessmentDialogMode) => {
+    setAssessmentDialog({ blockId, mode });
+  };
+
+  // Point an Assessment block at a test; a block still titled by default takes the test's name
+  const applyAssessmentToBlock = (blockId: string, picked: PickedAssessment) => {
+    setBlocks((prev) =>
+      prev.map((b) => {
+        if (b.id !== blockId) return b;
+        const keepsTitle = Boolean(b.title?.trim()) && b.title !== getDefaultBlockTitle('ASSESSMENT');
+        return {
+          ...b,
+          testId: picked.testId,
+          testTitle: picked.title,
+          testDescription: picked.description,
+          questionCount: picked.questionCount,
+          title: keepsTitle ? b.title : picked.title || b.title,
+        };
+      })
+    );
+    setAssessmentDialog(null);
+  };
+
+  const handleAssessmentCreated = (created: CreatedAssessment) => {
+    if (!assessmentDialog) return;
+    applyAssessmentToBlock(assessmentDialog.blockId, created);
+  };
+
+  // Add Block functions
+  const createBlock = (type: SectionBlockType): SectionBlock => ({
+    id: `blk-${Date.now()}`,
+    type,
+    title: getDefaultBlockTitle(type),
+    text: '',
+    faqs: type === 'FAQ' ? [{ id: newFaqId(), question: '', answer: '' }] : undefined,
+  });
+
+  const handleAddBlock = () => {
+    setBlocks((prev) => [...prev, createBlock('TEXT')]);
+  };
+
+  const handleAddBlockType = (type: SectionBlockType) => {
     const mediaTab = MEDIA_TAB_FOR_BLOCK_TYPE[type];
     if (mediaTab) {
       handleOpenMediaDialog(mediaTab);
       return;
     }
-
-    const newBlock: SectionBlock = {
-      id: `blk-${Date.now()}`,
-      type,
-      text: '',
-    };
-    setBlocks([...blocks, newBlock]);
+    setBlocks((prev) => [...prev, createBlock(type)]);
   };
 
   const handleSave = async (status: 'draft' | 'published') => {
     if (!courseId) {
       setSnackbarSeverity('error');
       setSnackbarMessage('Course ID is missing. Cannot save section.');
+      return;
+    }
+    const invalidKey = getBlocksValidationKey(blocks);
+    if (invalidKey) {
+      setSnackbarSeverity('error');
+      setSnackbarMessage(t(invalidKey));
       return;
     }
 
@@ -2461,6 +3047,9 @@ export default function CreateSectionPage() {
                 handleUpdateBlockText={handleUpdateBlockText}
                 handleEditVideoTitle={handleEditVideoTitle}
                 handleRemoveVideo={handleRemoveVideo}
+                handleUpdateBlock={handleUpdateBlock}
+                handleImageFile={handleImageFile}
+                handleOpenAssessmentDialog={handleOpenAssessmentDialog}
               />
             ))}
 
@@ -2516,6 +3105,9 @@ export default function CreateSectionPage() {
                 {BLOCK_TYPE_BUTTONS.map(([type, label]) => (
                   <BlockTypeButton key={type} label={label} onClick={() => handleAddBlockType(type)} />
                 ))}
+                {MORE_BLOCK_TYPE_BUTTONS.map(([type, labelKey]) => (
+                  <BlockTypeButton key={type} label={t(labelKey)} onClick={() => handleAddBlockType(type)} />
+                ))}
 
                 {/* Optional Divider */}
                 {/* <Box sx={{ width: 1, height: 18, backgroundColor: '#D6D3CC', mx: 0.5, flexShrink: 0 }} /> */}
@@ -2565,7 +3157,7 @@ export default function CreateSectionPage() {
                 <Button
                   size="small"
                   variant="outlined"
-                  onClick={() => handleOpenMediaDialog('images')}
+                  onClick={() => handleAddBlockType('IMAGE')}
                   sx={{
                     height: 28,
                     fontSize: '12px',
@@ -2622,6 +3214,27 @@ export default function CreateSectionPage() {
         handleAddSelectedMedia={handleAddSelectedMedia}
         selectedCount={selectedCount}
       />
+
+      {/* Assessment block: pick an existing assessment */}
+      <AssessmentPickerDialog
+        open={assessmentDialog?.mode === 'pick'}
+        onClose={() => setAssessmentDialog(null)}
+        onSelect={(picked) => assessmentDialog && applyAssessmentToBlock(assessmentDialog.blockId, picked)}
+      />
+
+      {/* Assessment block: create a new MCQ in the assessment builder (test only; the block adds the lesson) */}
+      <Dialog
+        open={assessmentDialog?.mode === 'create'}
+        onClose={() => setAssessmentDialog(null)}
+        fullScreen
+        PaperProps={{ sx: { backgroundColor: '#F4F3EF' } }}
+      >
+        <Box sx={{ p: 3 }}>
+          {assessmentDialog?.mode === 'create' && (
+            <AssessmentBuilder onCreated={handleAssessmentCreated} onCancel={() => setAssessmentDialog(null)} />
+          )}
+        </Box>
+      </Dialog>
 
       {/* Snackbar notification */}
       <Snackbar

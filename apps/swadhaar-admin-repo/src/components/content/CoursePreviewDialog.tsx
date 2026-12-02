@@ -9,19 +9,36 @@ import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
 import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import { useTranslation } from 'next-i18next';
 import ContentPreviewModal, { PreviewContentData } from '@/components/common/ContentPreviewModal';
 import { CourseHierarchyChild } from '@/services/CourseService';
+import { resolveMediaUrl } from '@/utils/API/APIEndpoints';
 import { BRAND, NEUTRAL } from '@/styles/customTheme';
 
 /**
  * Preview data for one LMS lesson: video / document URL from media.source, a test's id from
- * media.source, a text lesson's body from its description (HTML).
+ * media.source, a text lesson's body from its description (HTML), an image's url from media.source with its
+ * caption (description) and alt text (params.alt), an FAQ block's questions from params.faqs.
  */
 export const toLessonPreview = (unit: CourseHierarchyChild, subtitle: string, duration?: string): PreviewContentData => {
   const format = String(unit.format || '').toLowerCase();
+  const subFormat = String(unit.subFormat || '').toLowerCase();
   const source: string | undefined = unit.media?.source || undefined;
-  const isText = format.includes('text') || String(unit.subFormat || '').toLowerCase().startsWith('text');
+  if (format === 'image' || subFormat === 'image') {
+    return {
+      identifier: unit.lessonId || unit.identifier,
+      name: unit.name,
+      type: 'image',
+      subType: 'image',
+      description: subtitle,
+      html: unit.description || '',
+      artifactUrl: resolveMediaUrl(source || unit.media?.path) || undefined,
+      alt: unit.params?.alt || '',
+      duration,
+    };
+  }
+  const isText = format.includes('text') || subFormat.startsWith('text');
   return {
     identifier: unit.lessonId || unit.identifier,
     name: unit.name,
@@ -34,6 +51,7 @@ export const toLessonPreview = (unit: CourseHierarchyChild, subtitle: string, du
     totalMarks: unit.totalMarks,
     passingMarks: unit.passingMarks,
     testId: format === 'test' ? source : undefined,
+    faqs: subFormat === 'text.faq' && Array.isArray(unit.params?.faqs) ? unit.params?.faqs : undefined,
   };
 };
 
@@ -43,6 +61,7 @@ const lessonIcon = (unit: CourseHierarchyChild) => {
   if (format === 'video') return <PlayCircleOutlineIcon sx={sx} />;
   if (format === 'document' || format === 'pdf') return <PictureAsPdfOutlinedIcon sx={sx} />;
   if (format === 'test') return <QuizOutlinedIcon sx={sx} />;
+  if (format === 'image') return <ImageOutlinedIcon sx={sx} />;
   return <ArticleOutlinedIcon sx={sx} />;
 };
 
