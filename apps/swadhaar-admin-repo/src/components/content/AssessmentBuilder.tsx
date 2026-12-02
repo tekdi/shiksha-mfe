@@ -430,13 +430,29 @@ const linkedContentFromName = (assessmentName?: string): string | null => {
   return null;
 };
 
+/** A test created from the section builder's Assessment block */
+export interface CreatedAssessment {
+  testId: string;
+  title: string;
+  description?: string;
+  questionCount: number;
+}
+
 export interface AssessmentBuilderProps {
   /** Omit for the create page; pass the route id ('new' or an existing id) for the builder route. */
   assessmentId?: string;
+  /**
+   * Embedded use (the section builder's Assessment block): the test is created WITHOUT a course module or lesson,
+   * handed back here instead of navigating away; the block saves the test lesson in its own section.
+   */
+  onCreated?: (assessment: CreatedAssessment) => void;
+  /** Embedded use: Cancel closes the builder instead of navigating away */
+  onCancel?: () => void;
 }
 
-export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderProps>) {
+export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonly<AssessmentBuilderProps>) {
   const router = useRouter();
+  const embedded = Boolean(onCreated);
   const isCreatePage = assessmentId === undefined;
   const isNew = isCreatePage || assessmentId === 'new';
 
@@ -493,7 +509,7 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
   // Navigation guard against unsaved changes
   const isDirty = isCreatePage && Boolean(name.trim() && !successMsg && !loading);
   useUnsavedChangesGuard(
-    isDirty,
+    isDirty && !embedded,
     'You have unsaved changes to this assessment. Are you sure you want to leave this page?'
   );
 
@@ -876,7 +892,7 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
     });
   };
 
-  const saveNewAssessment = async () => {
+  const saveNewAssessment = async (): Promise<string> => {
     const testRes = await AssessmentService.createTest({
       ...buildTestSettings({ name, description, timeLimit, passMark, attempts, shuffle, showExplanations }),
       status: 'draft',
@@ -896,7 +912,8 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
 
     await AssessmentService.updateTest(testId, { status: 'published' });
 
-    if (targetCourseId) {
+    // Embedded in a section's Assessment block: the block adds the test lesson to its own section
+    if (targetCourseId && !embedded) {
       try {
         await addTestToCourse(targetCourseId, testId);
       } catch (err: any) {
@@ -904,6 +921,7 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
         throw new Error(`The assessment was saved, but adding it to the course failed: ${reason}`);
       }
     }
+    return testId;
   };
 
   // Loaded questions are patched only when edited; questions written here are created
@@ -958,7 +976,16 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
     setLoading(true);
     try {
       if (isCreatePage) {
-        await saveNewAssessment();
+        const testId = await saveNewAssessment();
+        if (onCreated) {
+          onCreated({
+            testId,
+            title: name.trim(),
+            description: description || undefined,
+            questionCount: newQuestions.length + questions.filter((q) => q.fromBank && q.questionId).length,
+          });
+          return;
+        }
       } else if (assessmentId && !isNew) {
         await saveExistingAssessment(assessmentId);
       }
@@ -992,7 +1019,7 @@ export function AssessmentBuilder({ assessmentId }: Readonly<AssessmentBuilderPr
         sectionHref="/content?tab=assessments"
         title={isNew ? (name || 'Create assessment') : name}
         saveLabel="Save and assign"
-        onCancel={() => router.push('/content?tab=assessments')}
+        onCancel={onCancel ?? (() => router.push('/content?tab=assessments'))}
         onSaveDraft={handleSave}
         saveDraftLabel="Save"
         onSave={handleSave}

@@ -24,6 +24,8 @@ import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import Link from 'next/link';
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
@@ -39,6 +41,8 @@ import {
   updateModule,
   updateLmsLesson,
   courseLanguageLabelKey,
+  createModule,
+  createTextLesson,
 } from '@/services/CourseService';
 import CourseVersionsCard from '@/components/content/CourseVersionsCard';
 import { getCoursePathway } from '@/services/PathwayService';
@@ -46,10 +50,6 @@ import LifecycleChip from '@/components/common/LifecycleChip';
 import ContentPreviewModal, { PreviewContentData } from '@/components/common/ContentPreviewModal';
 import CommonButton from '@/components/common/CommonButton';
 import { toLessonPreview } from '@/components/content/CoursePreviewDialog';
-import CourseLevelItemDialog, {
-  CourseLevelItem,
-  CourseLevelValues,
-} from '@/components/content/CourseLevelItemDialog';
 import CommonDialog from '@/components/common/CommonDialog';
 import CommonTextField from '@/components/common/CommonTextField';
 import { BRAND, NEUTRAL } from '@/styles/customTheme';
@@ -101,6 +101,12 @@ const getLessonIcon = (format?: string, subFormat?: string | null) => {
   }
   if (f === 'test' || sf.includes('quiz') || sf.includes('assessment') || sf.includes('feedback')) {
     return <QuizOutlinedIcon sx={{ color: '#7C3AED', fontSize: 20 }} />;
+  }
+  if (f === 'image' || sf === 'image') {
+    return <ImageOutlinedIcon sx={{ color: '#0369A1', fontSize: 20 }} />;
+  }
+  if (f.includes('text') || sf.startsWith('text')) {
+    return <ArticleOutlinedIcon sx={{ color: NEUTRAL.muted, fontSize: 20 }} />;
   }
   return <PlayCircleOutlineIcon sx={{ color: 'primary.main', fontSize: 20 }} />;
 };
@@ -198,16 +204,45 @@ const saveOrdering = async (
   return items.map((item, i) => ({ ...item, ordering: i + 1 }));
 };
 
-const EMPTY_COURSE_LEVEL_VALUES: CourseLevelValues = { faqs: [], summary: '', transition: '' };
-const courseLevelStorageKey = (courseId: string) => `swadhaar_course_level_${courseId}`;
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const readCourseLevelValues = (courseId: string): CourseLevelValues => {
-  try {
-    const raw = localStorage.getItem(courseLevelStorageKey(courseId));
-    return raw ? { ...EMPTY_COURSE_LEVEL_VALUES, ...JSON.parse(raw) } : EMPTY_COURSE_LEVEL_VALUES;
-  } catch {
-    return EMPTY_COURSE_LEVEL_VALUES;
+/** Objectives kept in the course details (params.objectives, from the old Create Course form) */
+const readLegacyObjectives = (course: CourseHierarchy | null): string[] => {
+  const raw = course?.params?.objectives;
+  return Array.isArray(raw) ? raw.map((o) => String(o ?? '').trim()).filter(Boolean) : [];
+};
+
+const hasObjectivesBlock = (sections: CourseHierarchyChild[]): boolean =>
+  sections.some((s) => (s.children || []).some((l) => String(l.subFormat || '').toLowerCase() === 'text.objectives'));
+
+const OBJECTIVES_SECTION_TITLE = 'Course Objectives';
+const MAX_SECTION_TITLE_ATTEMPTS = 5;
+
+/** Module titles are unique per course (deleted modules keep theirs): retry under a numbered title on 409 */
+const createFirstSection = async (courseId: string, baseTitle: string): Promise<string> => {
+  for (let attempt = 1; attempt <= MAX_SECTION_TITLE_ATTEMPTS + 1; attempt++) {
+    let title = baseTitle;
+    if (attempt > MAX_SECTION_TITLE_ATTEMPTS) title = `${baseTitle} ${Date.now().toString(36)}`;
+    else if (attempt > 1) title = `${baseTitle} ${attempt}`;
+    try {
+      const res = await createModule({
+        title,
+        alias: title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+        courseId,
+        description: `<p>${escapeHtml(baseTitle)}</p>`,
+        image: '/uploads/module/default.png',
+        ordering: 1,
+        status: 'published',
+      });
+      const moduleId = res?.result?.moduleId;
+      if (!moduleId) throw new Error('No module id returned.');
+      return moduleId;
+    } catch (err: any) {
+      if (err?.response?.status !== 409 || attempt > MAX_SECTION_TITLE_ATTEMPTS) throw err;
+    }
   }
+  throw new Error('The section could not be created.');
 };
 
 export default function CourseDetailsPage() {
@@ -251,27 +286,8 @@ export default function CourseDetailsPage() {
       .catch((err) => console.error('Failed to load the learning path of the course:', err));
   }, [courseId]);
 
-  // FAQs, summary and transition (course-level items)
-  const [editingItem, setEditingItem] = useState<CourseLevelItem | null>(null);
-  const [courseLevelValues, setCourseLevelValues] = useState<CourseLevelValues>(EMPTY_COURSE_LEVEL_VALUES);
-
-  useEffect(() => {
-    if (courseId) setCourseLevelValues(readCourseLevelValues(courseId));
-  }, [courseId]);
-
-  const handleSaveCourseLevel = (_item: CourseLevelItem, values: CourseLevelValues) => {
-    try {
-      localStorage.setItem(courseLevelStorageKey(courseId), JSON.stringify(values));
-    } catch {
-      setToastSeverity('error');
-      setToastMessage(t('COURSES.DETAIL.SAVE_ERROR', 'Could not save'));
-      return;
-    }
-    setCourseLevelValues(values);
-    setEditingItem(null);
-    setToastSeverity('success');
-    setToastMessage(t('COURSES.DETAIL.SAVED', 'Saved'));
-  };
+  // Objectives from the old Create Course form (params.objectives) can become a first "Course Objectives" section
+  const [addingObjectives, setAddingObjectives] = useState(false);
 
   const fetchHierarchy = useCallback(async () => {
     if (!courseId) return;
@@ -368,6 +384,38 @@ export default function CourseDetailsPage() {
     runReorder(withChildren(moved), async () =>
       withChildren(await saveOrdering(moved, (l) => l.lessonId, (id, ordering) => updateLmsLesson(id, { ordering })))
     );
+  };
+
+  // New first section "Course Objectives" holding one Objectives block whose HTML is the old list; the other
+  // sections move down one place. params.objectives is left as it is.
+  const handleAddObjectivesSection = async () => {
+    const objectives = readLegacyObjectives(course);
+    if (!courseId || objectives.length === 0 || addingObjectives) return;
+    setAddingObjectives(true);
+    try {
+      const moduleId = await createFirstSection(courseId, OBJECTIVES_SECTION_TITLE);
+      await createTextLesson({
+        courseId,
+        moduleId,
+        title: 'Objectives',
+        description: `<ul>${objectives.map((o) => `<li>${escapeHtml(o)}</li>`).join('')}</ul>`,
+        ordering: 1,
+        subFormat: 'text.objectives',
+        status: 'published',
+      });
+      await Promise.all(
+        sections.map((s, i) => (isLmsId(s.moduleId) ? updateModule(s.moduleId, { ordering: i + 2 }) : null))
+      );
+      setToastSeverity('success');
+      setToastMessage(t('SECTION_BLOCKS.OBJECTIVES_SECTION_ADDED'));
+    } catch (err: any) {
+      console.error('Failed to add the objectives section:', err);
+      setToastSeverity('error');
+      setToastMessage(err?.response?.data?.params?.errmsg || t('SECTION_BLOCKS.OBJECTIVES_SECTION_ERROR'));
+    } finally {
+      setAddingObjectives(false);
+      fetchHierarchy();
+    }
   };
 
   const handleToggleExpand = (sectionId: string) => {
@@ -908,6 +956,28 @@ export default function CourseDetailsPage() {
             </CommonButton>
           </Box>
 
+          {/* Old course objectives (course details) that are not an Objectives block yet */}
+          {!loading && readLegacyObjectives(course).length > 0 && !hasObjectivesBlock(sections) && (
+            <Alert
+              severity="info"
+              sx={{ mb: 2, alignItems: 'center' }}
+              action={
+                <CommonButton
+                  variant="outlined"
+                  size="small"
+                  disabled={addingObjectives}
+                  onClick={handleAddObjectivesSection}
+                  sx={{ ...SMALL_OUTLINED_BUTTON_SX, whiteSpace: 'nowrap' }}
+                >
+                  {addingObjectives && <CircularProgress size={14} sx={{ mr: 1 }} />}
+                  {t('SECTION_BLOCKS.ADD_OBJECTIVES_SECTION')}
+                </CommonButton>
+              }
+            >
+              {t('SECTION_BLOCKS.OBJECTIVES_NOTICE', { count: readLegacyObjectives(course).length })}
+            </Alert>
+          )}
+
           {/* Section List */}
           {renderSectionList()}
 
@@ -919,36 +989,13 @@ export default function CourseDetailsPage() {
           </Box>
 
           <Paper elevation={0} sx={CARD_SX}>
-            {/* FAQs */}
-            <Box sx={{ ...COURSE_ITEM_ROW_SX, borderBottom: `1px solid ${NEUTRAL.divider}` }}>
-              <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink }}>
-                <strong style={{ fontWeight: 600 }}>{t('COURSES.DETAIL.FAQS')}</strong>{' '}
-                <span style={{ color: NEUTRAL.muted }}>· {t('COURSES.DETAIL.FAQS_COUNT', { count: courseLevelValues.faqs.length })}</span>
-              </Typography>
-              <Tooltip title={t('COURSES.DETAIL.EDIT_FAQS')}>
-                <IconButton size="small" aria-label={t('COURSES.DETAIL.EDIT_FAQS')} onClick={() => setEditingItem('faqs')} sx={{ color: NEUTRAL.muted }}>
-                  <EditOutlinedIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Tooltip>
-            </Box>
-
-            {/* Summary */}
-            <Box sx={{ ...COURSE_ITEM_ROW_SX, borderBottom: `1px solid ${NEUTRAL.divider}` }}>
-              <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink }}>
-                <strong style={{ fontWeight: 600 }}>{t('COURSES.DETAIL.SUMMARY')}</strong>
-              </Typography>
-              <Tooltip title={t('COURSES.DETAIL.EDIT_SUMMARY')}>
-                <IconButton size="small" aria-label={t('COURSES.DETAIL.EDIT_SUMMARY')} onClick={() => setEditingItem('summary')} sx={{ color: NEUTRAL.muted }}>
-                  <EditOutlinedIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Tooltip>
-            </Box>
-
-            {/* Assessment */}
-            <Box sx={{ ...COURSE_ITEM_ROW_SX, borderBottom: `1px solid ${NEUTRAL.divider}` }}>
+            {/* Assessment: creates the assessment, then a new last section named after it holding one Assessment
+                block (a test lesson). The section can be moved like any other; Objectives, Summary and FAQs are
+                blocks inside sections. */}
+            <Box sx={COURSE_ITEM_ROW_SX}>
               <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink, display: 'flex', alignItems: 'center', gap: 1 }}>
                 <strong style={{ fontWeight: 600 }}>{t('COURSES.DETAIL.ASSESSMENT')}</strong>
-                <span style={{ color: NEUTRAL.muted }}>· {t('COURSES.DETAIL.ASSESSMENT_INFO')}</span>
+                <span style={{ color: NEUTRAL.muted }}>· {t('SECTION_BLOCKS.ASSESSMENT_SECTION_INFO')}</span>
               </Typography>
               <CommonButton
                 variant="outlined"
@@ -956,21 +1003,8 @@ export default function CourseDetailsPage() {
                 sx={{ ...SMALL_OUTLINED_BUTTON_SX, py: 0.4 }}
                 onClick={() => router.push({ pathname: '/content/create-assessment', query: { courseId: id } })}
               >
-                {t('COURSES.DETAIL.OPEN_IN_ASSESSMENTS')}
+                {t('SECTION_BLOCKS.ADD_ASSESSMENT_SECTION')}
               </CommonButton>
-            </Box>
-
-            {/* Transition */}
-            <Box sx={COURSE_ITEM_ROW_SX}>
-              <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink }}>
-                <strong style={{ fontWeight: 600 }}>{t('COURSES.DETAIL.TRANSITION')}</strong>{' '}
-                <span style={{ color: NEUTRAL.muted }}>· {t('COURSES.DETAIL.TRANSITION_INFO')}</span>
-              </Typography>
-              <Tooltip title={t('COURSES.DETAIL.EDIT_TRANSITION')}>
-                <IconButton size="small" aria-label={t('COURSES.DETAIL.EDIT_TRANSITION')} onClick={() => setEditingItem('transition')} sx={{ color: NEUTRAL.muted }}>
-                  <EditOutlinedIcon sx={{ fontSize: 18 }} />
-                </IconButton>
-              </Tooltip>
             </Box>
           </Paper>
         </Grid>
@@ -1117,13 +1151,6 @@ export default function CourseDetailsPage() {
         open={Boolean(previewItem)}
         onClose={() => setPreviewItem(null)}
         content={previewItem}
-      />
-      <CourseLevelItemDialog
-        item={editingItem}
-        values={courseLevelValues}
-        title={editingItem ? t(`COURSES.DETAIL.EDIT_${editingItem.toUpperCase()}`) : ''}
-        onClose={() => setEditingItem(null)}
-        onSave={handleSaveCourseLevel}
       />
 
       {/* Snackbar notification */}

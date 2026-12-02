@@ -142,6 +142,8 @@ export const API_ENDPOINTS = {
   lmsModulesSearch: (queryString = '') => `${lmsBase}/modules/search${toQueryString(queryString)}`,
   lmsMediaUpload: `${lmsBase}/media/upload`,
   lmsMediaUploadVideo: `${lmsBase}/media/upload-video`,
+  // Image block of a section: multipart field "file" (JPEG / PNG / WebP / GIF); the response carries the image url
+  lmsMediaUploadImage: `${lmsBase}/media/upload-image`,
   lmsLessons: (queryString = '') => `${lmsBase}/lessons${toQueryString(queryString)}`,
   lmsLessonById: (lessonId: string) => `${lmsBase}/lessons/${lessonId}`,
   lmsLessonsByModule: (moduleId: string) => `${lmsBase}/lessons/module/${moduleId}`,

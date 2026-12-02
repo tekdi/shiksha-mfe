@@ -13,7 +13,13 @@ import {
   Paper,
   Alert,
   CircularProgress,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
 } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
+import { sanitizeRichHtml } from '@/components/content/RichTextField';
 import CloseIcon from '@mui/icons-material/Close';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
@@ -34,8 +40,12 @@ export interface PreviewContentData {
   type?: string; // 'video' | 'pdf' | 'assessment' | 'document' | 'test' | 'text_and_media'
   /** Lesson subformat, e.g. text.hook */
   subType?: string;
-  /** Body of a text lesson, as HTML */
+  /** Body of a text lesson, or an image's caption, as HTML */
   html?: string;
+  /** Image lesson: alt text */
+  alt?: string;
+  /** FAQ block (text.faq): question / answer (HTML) pairs from params.faqs */
+  faqs?: Array<{ question: string; answer: string }>;
   mimeType?: string;
   artifactUrl?: string;
   streamingUrl?: string;
@@ -112,7 +122,8 @@ function getOptionColors(showCorrect: boolean, showIncorrect: boolean, isSelecte
   return { borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' };
 }
 
-function getSubtitleKey(isVideo: boolean, isPdf: boolean, isText = false): string {
+function getSubtitleKey(isVideo: boolean, isPdf: boolean, isText = false, isImage = false): string {
+  if (isImage) return 'SECTION_BLOCKS.PREVIEW_IMAGE';
   if (isText) return 'CONTENT.PREVIEW.SUBTITLE_TEXT';
   if (isVideo) return 'CONTENT.PREVIEW.SUBTITLE_VIDEO';
   if (isPdf) return 'CONTENT.PREVIEW.SUBTITLE_PDF';
@@ -137,18 +148,22 @@ const detectPreviewKind = (content: PreviewContentData) => {
     mime === 'application/pdf' ||
     artifactUrl.toLowerCase().endsWith('.pdf');
 
-  // Intro, Hook, Concept, Analysis and Text blocks are text lessons
-  const isText = !isVideo && !isPdf && (rawType.includes('text') || (content.subType || '').toLowerCase().startsWith('text'));
+  const isImage = !isVideo && !isPdf && (rawType === 'image' || (content.subType || '').toLowerCase() === 'image');
+
+  // Intro, Hook, Concept, Analysis, Objectives, Summary, FAQ and Text blocks are text lessons
+  const isText =
+    !isVideo && !isPdf && !isImage && (rawType.includes('text') || (content.subType || '').toLowerCase().startsWith('text'));
 
   const isAssessment =
     !isText &&
+    !isImage &&
     (rawType === 'assessment' ||
       rawType === 'test' ||
       rawType.includes('quiz') ||
       mime.includes('questionset') ||
       (!isVideo && !isPdf));
 
-  return { isVideo, isPdf, isAssessment, isText };
+  return { isVideo, isPdf, isAssessment, isText, isImage };
 };
 
 interface FetchedAssessment {
@@ -166,7 +181,8 @@ const loadAssessment = async (testId: string): Promise<FetchedAssessment> => {
   const { readHierarchyQuestions } = await import('@/components/content/AssessmentBuilder');
   return {
     questions: readHierarchyQuestions(hierarchyRes).questions,
-    passMark: test.passingMarks ?? undefined,
+    // Task 53: the pass mark is a percentage; older tests kept it in passingMarks
+    passMark: test.passingPercentage ?? test.passingMarks ?? undefined,
     timeLimit: test.timeDuration ? `${test.timeDuration} min` : undefined,
   };
 };
@@ -213,7 +229,8 @@ export const ContentPreviewModal: React.FC<ContentPreviewModalProps> = ({ open, 
 
   if (!content) return null;
 
-  const { isVideo, isPdf, isAssessment, isText } = detectPreviewKind(content);
+  const { isVideo, isPdf, isAssessment, isText, isImage } = detectPreviewKind(content);
+  const faqs = isText && (content.subType || '').toLowerCase() === 'text.faq' ? content.faqs : undefined;
 
   const displayTitle = content.name || content.title || t('CONTENT.PREVIEW.DEFAULT_TITLE');
   const rawUrl = content.artifactUrl || content.streamingUrl || content.downloadUrl || '';
@@ -310,6 +327,7 @@ export const ContentPreviewModal: React.FC<ContentPreviewModalProps> = ({ open, 
           {isPdf && <PictureAsPdfOutlinedIcon sx={headerIconSx} />}
           {isAssessment && <QuizOutlinedIcon sx={headerIconSx} />}
           {isText && <ArticleOutlinedIcon sx={headerIconSx} />}
+          {isImage && <ImageOutlinedIcon sx={headerIconSx} />}
           <Box sx={{ minWidth: 0 }}>
             <Typography
               sx={{
@@ -324,7 +342,7 @@ export const ContentPreviewModal: React.FC<ContentPreviewModalProps> = ({ open, 
               {displayTitle}
             </Typography>
             <Typography sx={{ fontSize: '11px', color: '#B0B8C4' }}>
-              {t(getSubtitleKey(isVideo, isPdf, isText))}
+              {t(getSubtitleKey(isVideo, isPdf, isText, isImage))}
               {content.duration ? ` · ${content.duration}` : ''}
               {timeLimit ? ` · ${t('CONTENT.PREVIEW.TIME', { value: withoutMinutesUnit(timeLimit) })}` : ''}
             </Typography>
@@ -432,8 +450,60 @@ export const ContentPreviewModal: React.FC<ContentPreviewModalProps> = ({ open, 
           </Box>
         )}
 
+        {/* Image block: the uploaded picture with its caption */}
+        {isImage && (
+          <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            {rawUrl ? (
+              <Box
+                component="img"
+                src={rawUrl}
+                alt={content.alt || ''}
+                sx={{
+                  maxWidth: '100%',
+                  maxHeight: '60vh',
+                  objectFit: 'contain',
+                  alignSelf: 'center',
+                  borderRadius: '8px',
+                  border: `1px solid ${NEUTRAL.divider}`,
+                  backgroundColor: '#FFFFFF',
+                }}
+              />
+            ) : (
+              <Typography sx={{ fontSize: '13px', color: NEUTRAL.muted }}>{t('SECTION_BLOCKS.IMAGE_NONE')}</Typography>
+            )}
+            {content.html && (
+              <Box
+                sx={{ fontSize: '14px', color: NEUTRAL.ink, '& p': { m: 0 } }}
+                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(content.html) }}
+              />
+            )}
+          </Box>
+        )}
+
+        {/* FAQ block: each question expands to its answer */}
+        {faqs && (
+          <Box sx={{ p: 2.5 }}>
+            {faqs.length === 0 && (
+              <Typography sx={{ fontSize: '13px', color: NEUTRAL.muted }}>{t('SECTION_BLOCKS.PREVIEW_FAQ_EMPTY')}</Typography>
+            )}
+            {faqs.map((faq, idx) => (
+              <Accordion key={`${idx}-${faq.question}`} disableGutters elevation={0} sx={{ border: `1px solid ${NEUTRAL.divider}`, mb: 1, '&:before': { display: 'none' } }}>
+                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                  <Typography sx={{ fontSize: '14px', fontWeight: 600, color: NEUTRAL.ink }}>{faq.question}</Typography>
+                </AccordionSummary>
+                <AccordionDetails>
+                  <Box
+                    sx={{ fontSize: '14px', color: NEUTRAL.ink, '& p': { mt: 0 } }}
+                    dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(faq.answer || '') }}
+                  />
+                </AccordionDetails>
+              </Accordion>
+            ))}
+          </Box>
+        )}
+
         {/* Text lesson: the block's text, shown in a sandboxed frame so its HTML cannot run scripts */}
-        {isText && (
+        {isText && !faqs && (
           <Box sx={{ p: 2.5 }}>
             <Box
               sx={{ backgroundColor: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '8px', overflow: 'hidden' }}
