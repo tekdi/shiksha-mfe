@@ -80,7 +80,9 @@ const testMeta = (result: any) => {
   const root = result?.test ?? result ?? {};
   const questions: any[] = (root.sections || []).flatMap((section: any) => section.questions || []);
   const sum = questions.reduce((total, q) => total + (Number(q.marks) || 0), 0);
-  return { total: sum || Number(root.totalMarks) || 0, passingPercent: Number(root.passingMarks) || 0 };
+  // Task 53: passingPercentage is the server's pass rule; older tests kept the % in passingMarks
+  const passingPercent = Number(root.passingPercentage ?? root.passingMarks) || 0;
+  return { total: sum || Number(root.totalMarks) || 0, passingPercent };
 };
 type TestMeta = ReturnType<typeof testMeta>;
 
@@ -338,6 +340,11 @@ export const LmsTestBlob: React.FC<LmsTestBlobProps> = ({ testId, lessonId, cour
         {score !== undefined && total !== undefined && !underReview && (
           <Typography sx={{ fontSize: 14, color: '#4B5563' }}>
             Your score: {score} / {total}
+          </Typography>
+        )}
+        {hasFailed(submitted) && !underReview && (
+          <Typography sx={{ fontSize: 13, color: '#6B7280', mt: 1 }}>
+            {metaRef.current.passingPercent ? `You need ${metaRef.current.passingPercent}% to pass. ` : ''}Retake this assessment to unlock the next lesson.
           </Typography>
         )}
         {hasFailed(submitted) && !underReview && (

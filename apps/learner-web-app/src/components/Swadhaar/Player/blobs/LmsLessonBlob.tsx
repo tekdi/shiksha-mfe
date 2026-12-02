@@ -9,6 +9,9 @@ import { ImageBlob } from './ImageBlob';
 import { TextCardBlob } from './TextCardBlob';
 import { LmsTestBlob } from './LmsTestBlob';
 import { TextLessonBlob } from './TextLessonBlob';
+import { LmsImageBlob } from './LmsImageBlob';
+import { PdfScrollViewer } from './PdfScrollViewer';
+import { blockKindOf } from '@learner/utils/swadhaarProgression';
 
 const PRIMARY = '#E6873C';
 const YOUTUBE_ID_REGEX = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/))([\w-]{11})/;
@@ -21,9 +24,25 @@ export interface LmsLessonBlobProps {
   moduleId?: string;
   attemptId?: string;
   name: string;
+  /** The lesson is already done by the app's rules (saved progress), e.g. a PDF read to the end earlier */
+  completed?: boolean;
   onProgress?: (percentage: number) => void;
   onComplete: () => void;
 }
+
+/**
+ * The file / link URL of an LMS lesson. Uploaded files are stored as a server path the LMS serves under
+ * /lms-service (/uploads/...); a root-relative /lms-service/... path only needs the middleware base URL.
+ */
+const resolveMediaUrl = (raw?: string): string => {
+  const value = (raw || '').trim();
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value) || value.startsWith('//')) return value;
+  const path = value.replace(/^\/+/, '');
+  if (path.startsWith('lms-service/')) return `${SWADHAAR_BASE_URL}/${path}`;
+  if (path.startsWith('uploads/')) return `${SWADHAAR_BASE_URL}/lms-service/${path}`;
+  return value;
+};
 
 const youtubeEmbedUrl = (url: string): string | null => {
   const id = url.match(YOUTUBE_ID_REGEX)?.[1];
@@ -66,48 +85,12 @@ const NoticeCard: React.FC<{ message: string; actionLabel?: string; href?: strin
   </Box>
 );
 
-/** A PDF lesson: shown in a frame; the button reads "Completed" once the lesson is done (saved earlier or just now). */
-const DocumentLesson: React.FC<{ name: string; url: string; completed: boolean; onComplete: () => void }> = ({
-  name,
-  url,
-  completed,
-  onComplete,
-}) => {
-  const [done, setDone] = useState(completed);
-  // The saved completion can arrive after the first render, and the blob is reused for the next lesson
-  useEffect(() => {
-    setDone(completed);
-  }, [completed, url]);
-  const complete = () => {
-    setDone(true);
-    onComplete();
-  };
-  return (
-    <>
-      <Frame title={name} src={url} height={520} onLoad={complete} />
-      <Box sx={{ p: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#fff' }}>
-        <Button href={url} target="_blank" rel="noopener noreferrer" onClick={complete} sx={{ textTransform: 'none', color: PRIMARY }}>
-          Open in new tab
-        </Button>
-        <Button
-          variant="contained"
-          disabled={done}
-          onClick={complete}
-          sx={{ bgcolor: PRIMARY, textTransform: 'none', fontWeight: 700, boxShadow: 'none' }}
-        >
-          {done ? 'Completed' : 'Mark as read'}
-        </Button>
-      </Box>
-    </>
-  );
-};
-
 /**
- * Plays an LMS lesson. The lesson (GET lms-service/v1/lessons/:id) names its media by format/subFormat:
- * YouTube or file video, PDF documents, links and text. Quizzes and assessments need their own
- * question APIs and are not rendered here.
+ * Plays an LMS lesson. The lesson (GET lms-service/v1/lessons/:id) names its block type by format/subFormat:
+ * YouTube or file video, PDF document, text blocks (intro, hook, concept, analysis, objectives, summary, FAQ,
+ * text), image, assessment (test, anywhere in the course) and links.
  */
-export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId, moduleId, attemptId, name, onProgress, onComplete }) => {
+export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId, moduleId, attemptId, name, completed: completedByApp = false, onProgress, onComplete }) => {
   const [lesson, setLesson] = useState<any>(null);
   const [attempt, setAttempt] = useState<any>(null);
   const [error, setError] = useState(false);
@@ -138,23 +121,20 @@ export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId
     );
   }
 
-  // Uploaded files are stored as a server path (/uploads/...) that the LMS serves under /lms-service
-  const mediaPath: string = (lesson.media?.path || '').trim();
-  const url: string = mediaPath
-    ? /^https?:\/\//i.test(mediaPath)
-      ? mediaPath
-      : `${SWADHAAR_BASE_URL}/lms-service/${mediaPath.replace(/^\/+/, '')}`
-    : (lesson.media?.source || '').trim();
+  const url: string = resolveMediaUrl(lesson.media?.path || lesson.media?.source || lesson.mediaContentSource);
   const format: string = lesson.format;
   const subFormat: string = lesson.subFormat || '';
-  // Completed lessons are saved with status 'completed' (or a submitted test); the percentage alone may be missing
-  const initialProgress = ['completed', 'submitted'].includes(String(attempt?.status ?? '').toLowerCase())
-    ? 100
-    : attempt?.completionPercentage ?? 0;
+  const kind = blockKindOf(format, subFormat);
+  // Completed lessons are saved with status 'completed'; the percentage alone may be missing
+  const attemptStatus = String(attempt?.status ?? '').toLowerCase();
+  const initialProgress = attemptStatus === 'completed' ? 100 : attempt?.completionPercentage ?? 0;
+  // Saved progress of 70% or more counts as done (existing progress keeps working)
+  const alreadyDone = completedByApp || initialProgress >= 70;
   const embed = youtubeEmbedUrl(url);
 
+  // Assessment: shown inline wherever the admin placed it; only a pass completes it
   if (format === 'test') {
-    const testId: string = (lesson.media?.source || lesson.mediaContentSource || '').trim();
+    const testId: string = (lesson.media?.source || lesson.mediaContentSource || lesson.media?.path || '').trim();
     if (!testId) return <NoticeCard message="This assessment has no test attached." />;
     return <LmsTestBlob testId={testId} lessonId={lessonId} courseId={courseId} moduleId={moduleId} onComplete={onComplete} />;
   }
@@ -166,33 +146,51 @@ export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId
         name={name}
         contentUrl={url}
         initialProgress={initialProgress}
-        isCompleted={initialProgress >= 100}
+        isCompleted={alreadyDone}
         onProgress={onProgress}
         onComplete={onComplete}
       />
     );
   }
 
+  // PDF: done only when scrolled to the end (drawn in the page with pdf.js)
   if (format === 'document' || subFormat === 'pdf') {
     if (!url) return <NoticeCard message="This document has no file attached." />;
-    return <DocumentLesson name={name} url={url} completed={initialProgress >= 100} onComplete={onComplete} />;
+    return <PdfScrollViewer key={url} name={name} url={url} completed={alreadyDone} onComplete={onComplete} />;
   }
 
-  // text_and_media lessons (Intro, Hook, Concept, Analysis, Text blocks): the text is read in the app
-  if (format === 'text_and_media' || subFormat.toLowerCase().startsWith('text')) {
-    const isMediaFile = IMAGE_EXTENSION_REGEX.test(url) || VIDEO_EXTENSION_REGEX.test(url) || Boolean(embed);
+  // Image block: URL in mediaContentSource (media.source), caption HTML in description, alt in params.alt
+  if (format === 'image') {
     return (
-      <TextLessonBlob
+      <LmsImageBlob
+        key={url}
         name={name}
-        html={lesson.description}
-        linkUrl={url && !isMediaFile ? url : undefined}
-        completed={initialProgress >= 100}
+        url={url}
+        captionHtml={lesson.description}
+        alt={lesson.params?.alt}
+        completed={alreadyDone}
         onComplete={onComplete}
       />
     );
   }
 
-  if (format === 'image' || IMAGE_EXTENSION_REGEX.test(url)) {
+  // text_and_media blocks (Intro, Hook, Concept, Analysis, Objectives, Summary, FAQ, Text): read in the app
+  if (format === 'text_and_media' || subFormat.toLowerCase().startsWith('text')) {
+    const isMediaFile = IMAGE_EXTENSION_REGEX.test(url) || VIDEO_EXTENSION_REGEX.test(url) || Boolean(embed);
+    return (
+      <TextLessonBlob
+        name={name}
+        kind={kind}
+        html={lesson.description}
+        faqs={kind === 'faq' && Array.isArray(lesson.params?.faqs) ? lesson.params.faqs : undefined}
+        linkUrl={url && !isMediaFile ? url : undefined}
+        completed={alreadyDone}
+        onComplete={onComplete}
+      />
+    );
+  }
+
+  if (IMAGE_EXTENSION_REGEX.test(url)) {
     return <ImageBlob name={name} contentUrl={url} description={lesson.description} onComplete={onComplete} />;
   }
 

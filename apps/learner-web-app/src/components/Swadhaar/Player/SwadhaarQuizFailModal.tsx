@@ -27,7 +27,7 @@ const SwadhaarQuizFailModal: React.FC<SwadhaarQuizFailModalProps> = ({ open, onO
         {/* Header Bar */}
         <Box sx={{ bgcolor: DARK_NAV, px: 2, py: 1.5 }}>
           <Typography sx={{ color: '#fff', fontSize: 14, fontWeight: 800, letterSpacing: 0.3 }}>
-            Quiz Result
+            Assessment Result
           </Typography>
         </Box>
 
@@ -57,7 +57,7 @@ const SwadhaarQuizFailModal: React.FC<SwadhaarQuizFailModalProps> = ({ open, onO
               fontSize: 14, color: '#4B5563', fontWeight: 500,
               textAlign: 'center', lineHeight: 1.6,
             }}>
-              Your score is below <strong>70%</strong>, so you need to revise the course from the beginning.
+              Your score is below the pass mark, so this assessment is not passed yet. Retake it to continue — you can retake it until you pass.
             </Typography>
           </Box>
 
@@ -67,7 +67,7 @@ const SwadhaarQuizFailModal: React.FC<SwadhaarQuizFailModalProps> = ({ open, onO
             border: '1px solid #C7D7FF',
           }}>
             <Typography sx={{ fontSize: 12, color: '#3B4FA0', fontWeight: 600, lineHeight: 1.5 }}>
-              💡 <strong>Tip:</strong> Review all the lessons carefully before attempting the quiz again. You need at least 70% to pass.
+              💡 <strong>Tip:</strong> You can go back to the earlier lessons of this course to revise before you retake the assessment. The next lesson unlocks once you pass.
             </Typography>
           </Box>
 
@@ -83,7 +83,7 @@ const SwadhaarQuizFailModal: React.FC<SwadhaarQuizFailModalProps> = ({ open, onO
               '&:hover': { bgcolor: '#D1752D', boxShadow: 'none' },
             }}
           >
-            Okay, Let me revise
+            Okay, retake assessment
           </Button>
         </Box>
       </DialogContent>

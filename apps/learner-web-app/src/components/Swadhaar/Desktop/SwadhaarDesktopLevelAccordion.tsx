@@ -10,6 +10,7 @@ import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded';
 import NoteOutlinedIcon from '@mui/icons-material/NoteOutlined';
 import PlayCircleFilledWhiteRoundedIcon from '@mui/icons-material/PlayCircleFilledWhiteRounded';
 import { useTranslation } from '@shared-lib';
+import { computeProgression, sectionsFromModules } from '@learner/utils/swadhaarProgression';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 const PRIMARY = '#E6873C';
@@ -235,12 +236,12 @@ const SwadhaarDesktopLevelAccordion: React.FC<SwadhaarDesktopLevelAccordionProps
     [rawModules, statusMap]
   );
 
-  // Sequential module unlock: module N is unlocked if all previous are >= 70%
+  // Section unlock (shared rule): section N opens only when EVERY lesson of all earlier sections is done
+  // (module rows carry `allDone` from their lessons); the percentages shown stay the averages
   const moduleLockState = useMemo(() => {
-    return rawModules.map((_, idx) =>
-      rawModules.slice(0, idx).every((m) => (completionCache.get(m.identifier || m.id) ?? 0) >= 70)
-    );
-  }, [rawModules, completionCache]);
+    const progression = computeProgression(sectionsFromModules(rawModules), statusData);
+    return rawModules.map((m: any) => progression.isSectionUnlocked(m.identifier || m.id));
+  }, [rawModules, statusData]);
 
   const headerBorderColor = isLocked ? '#E5E7EB' : isCompletedLevel ? SUCCESS : isExpanded ? PRIMARY : '#E5E7EB';
 

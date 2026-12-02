@@ -9,6 +9,8 @@ import { checkAuth } from '@shared-lib-v2/utils/AuthService';
 import SwadhaarBottomNav from '@learner/components/Swadhaar/SwadhaarBottomNav';
 import { SwadhaarContentPlayer } from '@learner/components/Swadhaar/Player/SwadhaarContentPlayer';
 import SwadhaarQuizFailModal from '@learner/components/Swadhaar/Player/SwadhaarQuizFailModal';
+import SwadhaarLockedNotice from '@learner/components/Swadhaar/Player/SwadhaarLockedNotice';
+import { computeProgressionFromFlatLessons } from '@learner/utils/swadhaarProgression';
 
 import CheckIcon from '@mui/icons-material/Check';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
@@ -234,6 +236,17 @@ export default function LessonViewerPage() {
     loadData(true);
   }, [loadData, currentLesson?.identifier]);
 
+  // Strict course order (shared rule): a lesson opens only when every lesson before it is done
+  const progression = useMemo(() => computeProgressionFromFlatLessons(allLessons, statusData), [allLessons, statusData]);
+  const progressReady = statusData.length > 0;
+  const currentIsDone = lessonCompleted || (!!currentLesson && progression.isItemDone(currentLesson.identifier));
+  // Opened by URL / deep link while locked: the player is not shown and no attempt is started
+  const currentIsLocked = !!currentLesson && progressReady && !currentIsDone && !progression.isItemUnlocked(currentLesson.identifier);
+  const firstUnfinishedLesson = useMemo(() => {
+    const target = progression.firstUnfinished;
+    return target ? allLessons.find((l: any) => l.identifier === target.itemId) || null : null;
+  }, [progression, allLessons]);
+
   const { handleProgress: handleProgressInner, handleComplete } = useContentTracking({
     contentId: currentLesson?.identifier || '',
     courseId,
@@ -241,7 +254,8 @@ export default function LessonViewerPage() {
     subtopicId: subtopicId,
     lessonId: lessonId,
     attemptId: currentLesson?.attemptId,
-    trackable: currentLesson?.format !== 'test',
+    // Text and image lessons are completed by the LMS when their attempt starts, so a locked one must not start
+    trackable: currentLesson?.format !== 'test' && progressReady && !currentIsLocked,
     setStatusData,
     onComplete: handleTrackingComplete,
   });
@@ -290,9 +304,7 @@ export default function LessonViewerPage() {
   // Display value: once the lesson is completed this session, always show 100%
   // This prevents flicker when polling returns stale backend data mid-update
   const displayCompletion = lessonCompleted ? 100 : currentCompletion;
-  const showCompletedBanner = lessonCompleted || displayCompletion >= 70;
-  // Effective completion for unlock gate — uses displayCompletion so video progress unlocks Next
-  const effectiveCompletion = displayCompletion;
+  const showCompletedBanner = currentIsDone;
 
   // Reset lessonCompleted when the user navigates to a different lesson
   useEffect(() => {
@@ -433,7 +445,18 @@ export default function LessonViewerPage() {
                     </Box>
                   )}
 
-                  {isSwadhaarTenant ? (
+                  {currentIsLocked ? (
+                    <Box sx={{ borderRadius: '12px', overflow: 'hidden', mb: 1.5, border: '1px solid #E5E7EB' }}>
+                      <SwadhaarLockedNotice
+                        nextTitle={firstUnfinishedLesson?.name}
+                        onGoToNext={() =>
+                          firstUnfinishedLesson
+                            ? router.push(`/learn/${courseId}/${firstUnfinishedLesson.parentModuleId}/${firstUnfinishedLesson.parentSubtopicId}/${firstUnfinishedLesson.identifier}`)
+                            : router.push(`/learn/${courseId}/${moduleId}`)
+                        }
+                      />
+                    </Box>
+                  ) : isSwadhaarTenant ? (
                     <Box ref={playerRef} sx={{ borderRadius: isFullscreen ? 0 : '12px', overflow: 'hidden', mb: 1.5, border: isFullscreen ? 'none' : '1px solid #E5E7EB', background: '#fff', height: isFullscreen ? '100dvh' : 'auto', display: isFullscreen ? 'flex' : 'block', flexDirection: 'column' }}>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#1C2B4A', px: 2, py: 1 }}>
                         <Typography sx={{ color: '#fff', fontSize: 14, fontWeight: 700, fontFamily: 'Open Sans', lineHeight: 1.3, flex: 1 }}>
@@ -460,7 +483,7 @@ export default function LessonViewerPage() {
                           attempts={statusData.find(s => s.contentId === currentLesson.identifier)?.attempts || 0}
                           topicTitle={currentTopicTitle}
                           initialProgress={displayCompletion}
-                          isCompleted={lessonCompleted || currentCompletion >= 100}
+                          isCompleted={currentIsDone}
                           onProgress={handleProgress} onComplete={handleComplete}
                           onQuizFail={() => setQuizFailOpen(true)}
                           onAllowFullscreen={setAllowFullscreen}
@@ -478,22 +501,16 @@ export default function LessonViewerPage() {
           <Box sx={{ position: 'fixed', bottom: 65, left: 0, right: 0, bgcolor: '#fff', borderTop: '1px solid #F3F4F6', px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 }}>
             <Button variant="outlined" onClick={() => prevLesson ? router.push(`/learn/${courseId}/${prevLesson.parentModuleId}/${prevLesson.parentSubtopicId}/${prevLesson.identifier}`) : router.push(`/learn/${courseId}/${moduleId}/${subtopicId}`)} sx={{ borderRadius: '10px', borderColor: PRIMARY, color: PRIMARY, fontWeight: 700, textTransform: 'none', px: 2, minWidth: '100px', flexShrink: 0 }}>{t('LEARNER_APP.LEARN.PREVIOUS')}</Button>
             <Typography sx={{ fontWeight: 700, fontSize: 12, color: DARK_NAV, textAlign: 'center', flex: 1, px: 1, fontFamily: 'Inter', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentLesson?.name}</Typography>
-            <Button variant="contained" disabled={effectiveCompletion < 70} onClick={() => nextLesson ? router.push(`/learn/${courseId}/${nextLesson.parentModuleId}/${nextLesson.parentSubtopicId}/${nextLesson.identifier}`) : router.push(`/learn/${courseId}/${moduleId}?view=module_completion`)} sx={{ borderRadius: '10px', bgcolor: PRIMARY, color: '#fff', fontWeight: 700, textTransform: 'none', px: 2, minWidth: '100px', flexShrink: 0, boxShadow: 'none', '&:hover': { bgcolor: '#D1752D' }, '&.Mui-disabled': { bgcolor: '#E5E7EB', color: '#9CA3AF' } }}>{t('LEARNER_APP.LEARN.NEXT')}</Button>
+            <Button variant="contained" disabled={!currentIsDone} onClick={() => nextLesson ? router.push(`/learn/${courseId}/${nextLesson.parentModuleId}/${nextLesson.parentSubtopicId}/${nextLesson.identifier}`) : router.push(`/learn/${courseId}/${moduleId}?view=module_completion`)} sx={{ borderRadius: '10px', bgcolor: PRIMARY, color: '#fff', fontWeight: 700, textTransform: 'none', px: 2, minWidth: '100px', flexShrink: 0, boxShadow: 'none', '&:hover': { bgcolor: '#D1752D' }, '&.Mui-disabled': { bgcolor: '#E5E7EB', color: '#9CA3AF' } }}>{t('LEARNER_APP.LEARN.NEXT')}</Button>
           </Box>
           <SwadhaarBottomNav />
 
-          {/* Quiz Fail Modal — shown when quiz score < 70% */}
+          {/* Assessment fail modal — shown when a questionset score is below the pass mark */}
           <SwadhaarQuizFailModal
             open={quizFailOpen}
             onOkay={() => {
+              // The learner stays on this assessment and retakes it (retake until pass); it can be anywhere in the course
               setQuizFailOpen(false);
-              // Navigate to the very first lesson of the entire course
-              const firstLesson = allLessons[0];
-              if (firstLesson) {
-                router.push(`/learn/${courseId}/${firstLesson.parentModuleId}/${firstLesson.parentSubtopicId}/${firstLesson.identifier}`);
-              } else {
-                router.push(`/learn/${courseId}/${moduleId}`);
-              }
             }}
           />
         </Box>
