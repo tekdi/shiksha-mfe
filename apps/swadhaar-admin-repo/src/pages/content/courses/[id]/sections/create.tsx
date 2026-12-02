@@ -50,6 +50,11 @@ import {
 } from '@/services/CourseService';
 import RichTextField from '@/components/content/RichTextField';
 import AssessmentBuilder, { CreatedAssessment, readHierarchyQuestions } from '@/components/content/AssessmentBuilder';
+import VideoLessonForm from '@/components/content/VideoLessonForm';
+import PdfLessonForm from '@/components/content/PdfLessonForm';
+import type { CreatedLessonItem } from '@/components/content/ContentFormParts';
+import useFormDraft from '@/hooks/useFormDraft';
+import DraftRestoredBanner from '@/components/common/DraftRestoredBanner';
 import AssessmentService from '@/services/AssessmentService';
 import { searchContentLibrary } from '@/services/ContentLibraryService';
 
@@ -1036,6 +1041,8 @@ interface MediaPickerDialogProps {
   displayedItems: ContentMediaItem[];
   handleAddSelectedMedia: () => void;
   selectedCount: number;
+  /** "+ Create new video / PDF": opens the create form over the section editor */
+  onQuickCreate: (tab: MediaTab) => void;
 }
 
 const MediaPickerDialog = ({
@@ -1056,6 +1063,7 @@ const MediaPickerDialog = ({
   displayedItems,
   handleAddSelectedMedia,
   selectedCount,
+  onQuickCreate,
 }: MediaPickerDialogProps) => (
   <Dialog
     open={mediaDialogOpen}
@@ -1204,8 +1212,8 @@ const MediaPickerDialog = ({
 
       {/* Quick Create Buttons on Right */}
       <Box sx={{ display: 'flex', gap: 1, mb: 1 }}>
-        <QuickCreateButton href="/content/create-video" label="+ Create new video" />
-        <QuickCreateButton href="/content/create-pdf" label="+ Create new PDF" />
+        <QuickCreateButton onClick={() => onQuickCreate('videos')} label="+ Create new video" />
+        <QuickCreateButton onClick={() => onQuickCreate('pdfs')} label="+ Create new PDF" />
       </Box>
     </Box>
 
@@ -2293,10 +2301,9 @@ const BlockTypeButton = ({ label, onClick }: { label: string; onClick: () => voi
   </Button>
 );
 
-const QuickCreateButton = ({ href, label }: { href: string; label: string }) => (
+const QuickCreateButton = ({ onClick, label }: { onClick: () => void; label: string }) => (
   <Button
-    component={Link}
-    href={href}
+    onClick={onClick}
     variant="outlined"
     size="small"
     sx={{
@@ -2804,6 +2811,32 @@ export default function CreateSectionPage() {
       });
   }, [courseId, router.query.moduleId]);
 
+  // Unsaved edits are kept in this browser until Save / Publish changes, then put back when the section reopens.
+  // Uploads in progress are left out; a draft is kept only when the section differs from what was loaded.
+  const draftValues = useMemo(
+    () => ({ title, duration, blocks: blocks.map(({ uploadProgress, ...rest }) => rest) }),
+    [title, duration, blocks]
+  );
+  const loadedSnapshot = useRef<string | null>(null);
+  useEffect(() => {
+    if (course && loadedSnapshot.current === null) loadedSnapshot.current = JSON.stringify(draftValues);
+  }, [course, draftValues]);
+  const sectionDraft = useFormDraft({
+    key: courseId ? `section:${courseId}:${editingModuleId || 'new'}` : null,
+    values: draftValues,
+    hasContent: loadedSnapshot.current !== null && JSON.stringify(draftValues) !== loadedSnapshot.current,
+    ready: Boolean(course),
+    apply: (d) => {
+      setTitle(d.title || '');
+      setDuration(d.duration || '');
+      if (Array.isArray(d.blocks) && d.blocks.length > 0) setBlocks(d.blocks as SectionBlock[]);
+    },
+  });
+  const discardSectionDraft = () => {
+    sectionDraft.clear();
+    window.location.reload();
+  };
+
   const fetchLessonsFromApi = useCallback(
     () => loadLibraryLessons({ setMediaLoading, setLibraryVideos, setLibraryPdfs }),
     []
@@ -2852,6 +2885,30 @@ export default function CreateSectionPage() {
     setTargetBlockIdForMedia(null);
     setSelectedMediaIds([]);
     setMediaSearchQuery('');
+  };
+
+  // "+ Create new video / PDF" in the picker: the form opens over the editor, and a saved item joins the section
+  const [quickCreateTab, setQuickCreateTab] = useState<MediaTab | null>(null);
+
+  const handleQuickCreated = (tab: MediaTab, created: CreatedLessonItem) => {
+    const item: ContentMediaItem = {
+      id: created.lessonId,
+      title: created.title,
+      duration: created.duration || '[—]',
+      url: created.url,
+      source: tab === 'videos' ? 'LMS Video' : 'PDF',
+    };
+    setBlocks((prev) => ADD_MEDIA_TO_BLOCKS[tab](prev, [item], targetBlockIdForMedia, Date.now()));
+    setQuickCreateTab(null);
+    setMediaDialogOpen(false);
+    setTargetBlockIdForMedia(null);
+    setSelectedMediaIds([]);
+    setMediaSearchQuery('');
+    fetchLessonsFromApi();
+    setSnackbarSeverity('success');
+    setSnackbarMessage(
+      `"${created.title}" was created and added to this section. Save or publish the section to keep it.`
+    );
   };
 
   const handleMoveBlock = (index: number, direction: 'up' | 'down') => {
@@ -2987,6 +3044,7 @@ export default function CreateSectionPage() {
             setSnackbarMessage(message);
           },
           redirect: (delayMs) => {
+            sectionDraft.clear();
             setTimeout(() => {
               router.push(`${basePath}/${courseId}`);
             }, delayMs);
@@ -3023,6 +3081,8 @@ export default function CreateSectionPage() {
         handleSave={handleSave}
         handleCancel={handleCancel}
       />
+
+      <DraftRestoredBanner restoredAt={sectionDraft.restoredAt} onDiscard={discardSectionDraft} />
 
       {/* 2-Column Content Grid */}
       <Grid container spacing={3}>
@@ -3213,7 +3273,29 @@ export default function CreateSectionPage() {
         displayedItems={displayedItems}
         handleAddSelectedMedia={handleAddSelectedMedia}
         selectedCount={selectedCount}
+        onQuickCreate={setQuickCreateTab}
       />
+
+      {/* "+ Create new video / PDF": the content library form; Save and assign adds the new item to this section */}
+      <Dialog
+        open={quickCreateTab !== null}
+        onClose={() => setQuickCreateTab(null)}
+        fullScreen
+        PaperProps={{ sx: { backgroundColor: '#F4F3EF' } }}
+      >
+        <Box sx={{ p: 3 }}>
+          {quickCreateTab === 'videos' && (
+            <VideoLessonForm
+              embedded={{ onCreated: (item) => handleQuickCreated('videos', item), onCancel: () => setQuickCreateTab(null) }}
+            />
+          )}
+          {quickCreateTab === 'pdfs' && (
+            <PdfLessonForm
+              embedded={{ onCreated: (item) => handleQuickCreated('pdfs', item), onCancel: () => setQuickCreateTab(null) }}
+            />
+          )}
+        </Box>
+      </Dialog>
 
       {/* Assessment block: pick an existing assessment */}
       <AssessmentPickerDialog

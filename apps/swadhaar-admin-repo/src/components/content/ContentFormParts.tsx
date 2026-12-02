@@ -6,6 +6,28 @@ import { Alert, Box, Button, Chip, FormControl, MenuItem, Paper, Select, TextFie
 
 /** Shared building blocks for the content library create/edit pages (video, PDF, assessment). */
 
+/** A lesson created from a form opened inside the section editor, to be added to the section straight away. */
+export interface CreatedLessonItem {
+  lessonId: string;
+  title: string;
+  /** Video link or stored file path */
+  url: string;
+  /** "10 min", or '' when not given */
+  duration: string;
+}
+
+export interface LessonFormProps {
+  /** Opened in a dialog of the section editor: saving publishes the lesson and hands it back instead of leaving */
+  embedded?: {
+    onCreated: (item: CreatedLessonItem) => void;
+    onCancel: () => void;
+  };
+}
+
+/** Id of the lesson in the POST /lms-service/v1/lessons response */
+export const readCreatedLessonId = (data: any): string =>
+  data?.result?.lessonId || data?.result?.id || data?.lessonId || data?.id || '';
+
 export const CARD_SX = {
   border: '1px solid #D6D3CC',
   borderRadius: '10px',
@@ -65,6 +87,8 @@ interface ContentFormHeaderProps {
   saveDraftLabel?: string;
   /** Disables both save buttons until the mandatory fields are filled. */
   saveDisabled?: boolean;
+  /** In a dialog there is no page to go back to, so the breadcrumb is left out */
+  hideBreadcrumb?: boolean;
 }
 
 export const ContentFormHeader: React.FC<ContentFormHeaderProps> = ({
@@ -77,9 +101,11 @@ export const ContentFormHeader: React.FC<ContentFormHeaderProps> = ({
   onSaveDraft,
   saveDraftLabel = 'Save as draft',
   saveDisabled = false,
+  hideBreadcrumb = false,
 }) => (
   <>
     {/* Breadcrumb Navigation */}
+    {!hideBreadcrumb && (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mb: 2, fontSize: '13px', color: '#6B6862' }}>
       <span>Learning</span>
       <span>/</span>
@@ -95,6 +121,7 @@ export const ContentFormHeader: React.FC<ContentFormHeaderProps> = ({
         {title}
       </Typography>
     </Box>
+    )}
 
     {/* Header & Action Bar */}
     <Box

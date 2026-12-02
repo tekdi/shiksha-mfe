@@ -33,6 +33,8 @@ import AssessmentService from '@/services/AssessmentService';
 // import ChooseGroupsUsersDialog, { AssignTarget } from '@/components/common/ChooseGroupsUsersDialog';
 import { BankQuestion, fetchQuestionBank, mapBankQuestion } from '@/services/ContentLibraryService';
 import useUnsavedChangesGuard from '@/hooks/useUnsavedChangesGuard';
+import useFormDraft from '@/hooks/useFormDraft';
+import DraftRestoredBanner from '@/components/common/DraftRestoredBanner';
 import {
   ContentFormHeader,
   FormAlerts,
@@ -513,6 +515,48 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
     'You have unsaved changes to this assessment. Are you sure you want to leave this page?'
   );
 
+  // A new assessment is kept as a browser draft until it is saved, so closing or leaving does not lose it
+  const draftValues = {
+    name,
+    description,
+    timeLimit,
+    questions,
+    passMark,
+    attempts,
+    shuffle,
+    showExplanations,
+    notifyCompletion,
+    notifyFailure,
+  };
+  const applyDraft = (d: Partial<typeof draftValues>) => {
+    setName(d.name ?? '');
+    if (d.description !== undefined) setDescription(d.description);
+    setTimeLimit(d.timeLimit ?? '');
+    setQuestions(Array.isArray(d.questions) && d.questions.length > 0 ? d.questions : [createBlankQuestion(1)]);
+    setExpandedIndex(0);
+    if (d.passMark !== undefined) setPassMark(d.passMark);
+    if (d.attempts !== undefined) setAttempts(d.attempts);
+    if (d.shuffle !== undefined) setShuffle(d.shuffle);
+    if (d.showExplanations !== undefined) setShowExplanations(d.showExplanations);
+    if (d.notifyCompletion !== undefined) setNotifyCompletion(d.notifyCompletion);
+    if (d.notifyFailure !== undefined) setNotifyFailure(d.notifyFailure);
+  };
+  const assessmentDraft = useFormDraft({
+    key: isCreatePage ? 'assessment:new' : null,
+    values: draftValues,
+    hasContent: Boolean(
+      name.trim() || questions.some((q) => q.prompt.trim() || q.options.some((o) => o.text.trim()))
+    ),
+    apply: applyDraft,
+  });
+  const discardAssessmentDraft = () => {
+    assessmentDraft.clear();
+    setName('');
+    setTimeLimit('');
+    setQuestions([createBlankQuestion(1)]);
+    setExpandedIndex(0);
+  };
+
   // Load existing assessment (settings + questions) when editing an existing id
   useEffect(() => {
     if (isNew || !assessmentId) return;
@@ -977,6 +1021,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
     try {
       if (isCreatePage) {
         const testId = await saveNewAssessment();
+        assessmentDraft.clear();
         if (onCreated) {
           onCreated({
             testId,
@@ -1032,6 +1077,8 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
         onCloseError={() => setError(null)}
         onCloseSuccess={() => setSuccessMsg(null)}
       />
+
+      <DraftRestoredBanner restoredAt={assessmentDraft.restoredAt} onDiscard={discardAssessmentDraft} />
 
       {/* Main 2-Column Grid matching Prototype L10 */}
       <Grid container spacing={3}>
