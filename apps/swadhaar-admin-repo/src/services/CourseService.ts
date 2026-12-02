@@ -250,9 +250,9 @@ export const getCourseList = async (
     queryParams.set('limit', String(limit));
     queryParams.set('offset', String(offset));
 
-    // Order and Sort
-    queryParams.set('sortBy', params?.sortBy || 'ordering');
-    queryParams.set('orderBy', params?.orderBy || 'ASC');
+    // Newest first unless the caller asks otherwise
+    queryParams.set('sortBy', params?.sortBy || 'createdAt');
+    queryParams.set('orderBy', params?.orderBy || 'DESC');
 
     // Query Search
     if (params?.query?.trim()) {

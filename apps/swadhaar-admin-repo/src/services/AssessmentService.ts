@@ -227,7 +227,7 @@ export const AssessmentService = {
   },
 
   getAllTests: async (params?: TestSearchParams, customHeaders?: Record<string, string>): Promise<any> => {
-    const query = new URLSearchParams();
+   const query = new URLSearchParams({ sortBy: 'createdAt', sortOrder: 'DESC' });
     if (params) {
       (['search', 'type', 'status'] as const).forEach((key) => {
         if (params[key]) query.set(key, params[key] as string);

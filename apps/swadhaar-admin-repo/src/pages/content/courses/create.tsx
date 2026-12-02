@@ -17,6 +17,8 @@ import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import nextI18NextConfig from '../../../../next-i18next.config.js';
 import CommonButton from '@/components/common/CommonButton';
+import DraftRestoredBanner from '@/components/common/DraftRestoredBanner';
+import useFormDraft from '@/hooks/useFormDraft';
 import CommonTextField from '@/components/common/CommonTextField';
 import CommonRadioGroup from '@/components/common/CommonRadioGroup';
 import FieldLabel from '@/components/common/FieldLabel';
@@ -53,6 +55,19 @@ const CARD_HEADER_SX = {
 };
 
 const CARD_TITLE_SX = { fontSize: '15px', fontWeight: 600, color: NEUTRAL.ink };
+
+// Starting values of the form; a draft is kept only once something differs from these
+const COURSE_FORM_DEFAULTS = {
+  courseName: '',
+  shortDescription: 'Description',
+  targetAudience: '',
+  learningDuration: '45',
+  assessmentDuration: '15',
+  deliveryMode: 'Online learning via LMS',
+  introduction: '',
+  language: '' as CourseLanguageCode | '',
+  versionOf: null as CourseItem | null,
+};
 
 export default function CreateCoursePage() {
   const router = useRouter();
@@ -101,6 +116,40 @@ export default function CreateCoursePage() {
   }, [takenLanguages, language]);
 
   // Course Image & Cohort Association
+
+  // The form is kept as a browser draft until the course is saved, so leaving the page does not lose it
+  const draftValues = {
+    courseName,
+    shortDescription,
+    targetAudience,
+    learningDuration,
+    assessmentDuration,
+    deliveryMode,
+    introduction,
+    language,
+    versionOf,
+  };
+  const applyDraft = (d: Partial<typeof draftValues>) => {
+    setCourseName(d.courseName ?? COURSE_FORM_DEFAULTS.courseName);
+    setShortDescription(d.shortDescription ?? COURSE_FORM_DEFAULTS.shortDescription);
+    setTargetAudience(d.targetAudience ?? COURSE_FORM_DEFAULTS.targetAudience);
+    setLearningDuration(d.learningDuration ?? COURSE_FORM_DEFAULTS.learningDuration);
+    setAssessmentDuration(d.assessmentDuration ?? COURSE_FORM_DEFAULTS.assessmentDuration);
+    setDeliveryMode(d.deliveryMode ?? COURSE_FORM_DEFAULTS.deliveryMode);
+    setIntroduction(d.introduction ?? COURSE_FORM_DEFAULTS.introduction);
+    setLanguage(d.language ?? COURSE_FORM_DEFAULTS.language);
+    setVersionOf(d.versionOf ?? COURSE_FORM_DEFAULTS.versionOf);
+  };
+  const courseDraft = useFormDraft({
+    key: 'course:new',
+    values: draftValues,
+    hasContent: JSON.stringify(draftValues) !== JSON.stringify(COURSE_FORM_DEFAULTS),
+    apply: applyDraft,
+  });
+  const discardCourseDraft = () => {
+    courseDraft.clear();
+    applyDraft(COURSE_FORM_DEFAULTS);
+  };
 
   // UI feedback states
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -159,6 +208,7 @@ export default function CreateCoursePage() {
 
       const res = await createCourse(payload);
       const createdCourseId = res?.result?.courseId || (res?.result as any)?.id;
+      courseDraft.clear();
 
       // Task 36: join the picked course's language versions. The course is saved either way;
       // a failed link can be redone from the Versions card on the course page.
@@ -285,6 +335,8 @@ export default function CreateCoursePage() {
       </Box>
 
       {/* Notifications */}
+      <DraftRestoredBanner restoredAt={courseDraft.restoredAt} onDiscard={discardCourseDraft} />
+
       {error && (
         <Alert severity="error" sx={{ mb: 2.5, borderRadius: '6px' }} onClose={() => setError(null)}>
           {error}
