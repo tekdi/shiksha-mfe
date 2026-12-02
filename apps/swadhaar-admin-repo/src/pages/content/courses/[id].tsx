@@ -83,6 +83,8 @@ const COURSE_ITEM_ROW_SX = {
   display: 'flex',
   justifyContent: 'space-between',
   alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: 1.5,
   p: '12px 18px',
 };
 
@@ -993,7 +995,7 @@ export default function CourseDetailsPage() {
                 block (a test lesson). The section can be moved like any other; Objectives, Summary and FAQs are
                 blocks inside sections. */}
             <Box sx={COURSE_ITEM_ROW_SX}>
-              <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink, display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography sx={{ fontSize: '14px', color: NEUTRAL.ink, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0, flex: '1 1 260px' }}>
                 <strong style={{ fontWeight: 600 }}>{t('COURSES.DETAIL.ASSESSMENT')}</strong>
                 <span style={{ color: NEUTRAL.muted }}>· {t('SECTION_BLOCKS.ASSESSMENT_SECTION_INFO')}</span>
               </Typography>
