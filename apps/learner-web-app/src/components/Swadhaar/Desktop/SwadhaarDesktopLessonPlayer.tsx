@@ -790,7 +790,7 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                   else if (isStarted) borderColor = PRIMARY;
 
                   return (
-                    <Box key={nodeId} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, mb: 1.5, ml: depth > 1 ? 0.5 : 0 }}>
+                    <Box key={nodeId} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, mb: 1.5, ml: depth > 1 ? 0.5 : 0, flexShrink: 0 }}>
                       <Box sx={{ width: 24, display: 'flex', justifyContent: 'center', alignItems: 'center', flexShrink: 0 }}>
                         {isLessonLocked ? (
                           <LockRoundedIcon sx={{ fontSize: 20, color: '#9CA3AF', flexShrink: 0 }} />
