@@ -2,7 +2,13 @@ import React, { useEffect, useRef } from 'react';
 import { Box, Tooltip } from '@mui/material';
 import { NEUTRAL } from '@/styles/customTheme';
 
-const ALLOWED_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'A', 'P', 'BR', 'DIV']);
+const ALLOWED_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'A', 'P', 'BR', 'DIV', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD']);
+const TABLE_CELL_STYLES = { border: '1px solid #BDB9B1', padding: '4px 8px', textAlign: 'left', verticalAlign: 'top' } as const;
+export const RICH_TABLE_SX = {
+  '& table': { borderCollapse: 'collapse', margin: '8px 0', maxWidth: '100%' },
+  '& th, & td': TABLE_CELL_STYLES,
+  '& th': { backgroundColor: '#FAF9F6', fontWeight: 700 },
+} as const;
 const SAFE_LINK = /^(https?:\/\/|mailto:)/i;
 
 /** Keeps only the formatting the editor produces (bold, italic, underline, lists, links); drops everything else */
@@ -150,8 +156,17 @@ export const RichTextField: React.FC<RichTextFieldProps> = ({ value, onChange, p
         onInput={emit}
         onBlur={emit}
         onPaste={(e: React.ClipboardEvent) => {
-          // Pasted text keeps no outside styling
+          // Pasted text keeps no outside styling, except tables, which are kept (sanitized) as tables
           e.preventDefault();
+          const html = e.clipboardData.getData('text/html');
+          if (/<table[\s>]/i.test(html)) {
+            const table = sanitizeRichHtml(html);
+            if (table.trim()) {
+              document.execCommand('insertHTML', false, table); // NOSONAR: see run()
+              emit();
+              return;
+            }
+          }
           document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); // NOSONAR: see run()
         }}
         sx={{
@@ -172,6 +187,7 @@ export const RichTextField: React.FC<RichTextFieldProps> = ({ value, onChange, p
           '& ul, & ol': { margin: '4px 0', paddingLeft: '22px' },
           '& a': { color: 'primary.main', textDecoration: 'underline' },
           '& p, & div': { margin: 0 },
+          ...RICH_TABLE_SX,
         }}
       />
     </Box>

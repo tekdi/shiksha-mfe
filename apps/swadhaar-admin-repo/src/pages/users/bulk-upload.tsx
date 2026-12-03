@@ -1,25 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import {
-  Box,
-  Typography,
-  Paper,
-  Grid,
-  Table,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-  CircularProgress,
-  LinearProgress,
-  Alert,
-  Button,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
-} from '@mui/material';
+import { Box, Typography, Paper, Grid, Table, TableHead, TableBody, TableRow, TableCell, CircularProgress, LinearProgress, Alert, Button, FormControl, InputLabel, MenuItem } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import Papa from 'papaparse';
@@ -448,7 +431,7 @@ export default function BulkUploadUsersPage() {
             <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap' }}>
               <FormControl size="small" sx={{ minWidth: 240, flex: 1 }}>
                 <InputLabel id="bulk-group-label" shrink>Group (optional)</InputLabel>
-                <Select
+                <SearchSelect
                   labelId="bulk-group-label"
                   label="Group (optional)"
                   value={cohortId}
@@ -464,11 +447,11 @@ export default function BulkUploadUsersPage() {
                       {g.name}
                     </MenuItem>
                   ))}
-                </Select>
+                </SearchSelect>
               </FormControl>
               {/* <FormControl size="small" sx={{ minWidth: 240, flex: 1 }}>
                 <InputLabel id="bulk-role-label" shrink>Role (optional)</InputLabel>
-                <Select
+                <SearchSelect
                   labelId="bulk-role-label"
                   label="Role (optional)"
                   value={roleId}
@@ -484,7 +467,7 @@ export default function BulkUploadUsersPage() {
                       {r.label}
                     </MenuItem>
                   ))}
-                </Select>
+                </SearchSelect>
               </FormControl> */}
             </Box>
 

@@ -1,28 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/router';
-import {
-  Box,
-  Typography,
-  Button,
-  Paper,
-  Grid,
-  TextField,
-  FormControl,
-  Select,
-  MenuItem,
-  Tabs,
-  Tab,
-  FormControlLabel,
-  Checkbox,
-  IconButton,
-  Tooltip,
-  Alert,
-  CircularProgress,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-} from '@mui/material';
+import { Box, Typography, Button, Paper, Grid, TextField, FormControl, MenuItem, Tabs, Tab, FormControlLabel, Checkbox, IconButton, Tooltip, Alert, CircularProgress, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
@@ -833,7 +812,7 @@ export default function LearningPathBuilderPage() {
                     Certificate template
                   </Typography>
                   <FormControl fullWidth size="small">
-                    <Select
+                    <SearchSelect
                       value={certificateTemplate}
                       onChange={(e) => {
                         setCertificateTemplate(e.target.value);
@@ -850,7 +829,7 @@ export default function LearningPathBuilderPage() {
                           {t.title}
                         </MenuItem>
                       ))}
-                    </Select>
+                    </SearchSelect>
                   </FormControl>
                 </Box>
               </Box>
@@ -938,7 +917,7 @@ export default function LearningPathBuilderPage() {
             <Tab value="assessment" label="Assessment" />
           </Tabs>
           <FormControl fullWidth size="small">
-            <Select
+            <SearchSelect
               value={selectedCourseToAdd}
               onChange={(e) => setSelectedCourseToAdd(e.target.value)}
               displayEmpty
@@ -978,7 +957,7 @@ export default function LearningPathBuilderPage() {
                     </MenuItem>
                   );
                 })}
-            </Select>
+            </SearchSelect>
           </FormControl>
         </DialogContent>
         <DialogActions sx={{ p: 2, pt: 0 }}>

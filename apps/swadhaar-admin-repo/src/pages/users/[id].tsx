@@ -2,28 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { displayLastName } from '@/utils/userName';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
-import {
-  Box,
-  Typography,
-  Button,
-  Chip,
-  Card,
-  Grid,
-  CircularProgress,
-  Breadcrumbs,
-  Link as MuiLink,
-  IconButton,
-  Tooltip,
-  LinearProgress,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Snackbar,
-  Alert,
-  Select,
-  MenuItem,
-} from '@mui/material';
+import { Box, Typography, Button, Chip, Card, Grid, CircularProgress, Breadcrumbs, Link as MuiLink, IconButton, Tooltip, LinearProgress, Dialog, DialogTitle, DialogContent, DialogActions, Snackbar, Alert, MenuItem } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import RemoveCircleOutlineOutlinedIcon from '@mui/icons-material/RemoveCircleOutlineOutlined';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
@@ -1104,7 +1084,7 @@ export default function UserDetailsPage() {
 
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                       {/* Role in this group (Learner / Reviewer); the user's own role is not changed */}
-                      <Select
+                      <SearchSelect
                         size="small"
                         value={c.cohortRoleCode || 'learner'}
                         disabled={!c.membershipId || savingGroupRole === c.cohortId}
@@ -1114,7 +1094,7 @@ export default function UserDetailsPage() {
                       >
                         <MenuItem value="learner" sx={{ fontSize: '12px' }}>{t('USERS.DETAIL.LEARNER')}</MenuItem>
                         <MenuItem value="reviewer" sx={{ fontSize: '12px' }}>{t('USERS.DETAIL.REVIEWER')}</MenuItem>
-                      </Select>
+                      </SearchSelect>
                       <Tooltip title={t('USERS.DETAIL.REMOVE')}>
                         <IconButton
                           size="small"
