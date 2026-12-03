@@ -1994,6 +1994,7 @@
     "HEADING": "Sub-sections ({{count}})",
     "COUNT": "{{count}} sub-sections",
     "ADD": "+ Add sub-section",
+    "ADD_TO": "+ Add sub-section to \"{{name}}\"",
     "NONE": "No sub-sections. Add one to split this section into 1.a, 1.b…",
     "MOVE_UP": "Move sub-section up",
     "MOVE_DOWN": "Move sub-section down"
