@@ -59,7 +59,6 @@ import {
   saveSectionOrder,
   setCourseItem,
 } from '@/utils/courseLevelItems';
-import { subSectionPrefix } from '@/utils/subSections';
 import CourseVersionsCard from '@/components/content/CourseVersionsCard';
 import { getCoursePathway } from '@/services/PathwayService';
 import LifecycleChip from '@/components/common/LifecycleChip';
@@ -157,45 +156,14 @@ const audienceToText = (audience: unknown): string => {
   if (Array.isArray(audience)) return audience.join(', ');
   return (audience as string) || 'Field trainers and learners';
 };
-
-/** Modules created locally for a course (cached in localStorage) */
-const readCustomSections = (courseId: string): CourseHierarchyChild[] => {
-  if (typeof window === 'undefined') return [];
+/** Removes the browser copies of a course's saved sections that older versions of the section editor kept */
+const clearCustomSections = (courseId: string) => {
   try {
-    const stored = localStorage.getItem(customModulesKey(courseId));
-    return stored ? JSON.parse(stored) : [];
+    localStorage.removeItem(customModulesKey(courseId));
   } catch {
-    return [];
+    // storage blocked: nothing was kept
   }
 };
-
-/** Locally cached modules are only a fallback; drops any the API already returns and persists the rest */
-const pruneCustomSections = (
-  courseId: string,
-  customSections: CourseHierarchyChild[],
-  apiSections: any[]
-): CourseHierarchyChild[] => {
-  // A sub-section the API returns inside its section counts as returned too
-  const apiIds = new Set(
-    apiSections.flatMap((s: any) =>
-      [s, ...(s.subSections || [])].flatMap((m: any) => [m.moduleId, m.identifier, m.id].filter(Boolean))
-    )
-  );
-  const pendingCustom = customSections.filter(
-    (c: any) => isLmsId(c.moduleId) && !apiIds.has(c.moduleId) && !apiIds.has(c.identifier)
-  );
-  if (typeof window !== 'undefined' && pendingCustom.length !== customSections.length) {
-    try {
-      const key = customModulesKey(courseId);
-      if (pendingCustom.length) localStorage.setItem(key, JSON.stringify(pendingCustom));
-      else localStorage.removeItem(key);
-    } catch {
-      // ignore
-    }
-  }
-  return pendingCustom;
-};
-
 /** Swap an item with its neighbour; null when the move is out of range */
 const swapItems = <T,>(list: T[], index: number, direction: 'up' | 'down'): T[] | null => {
   const targetIndex = direction === 'up' ? index - 1 : index + 1;
@@ -322,25 +290,24 @@ export default function CourseDetailsPage() {
 
       // In LMS, course children are the modules, and module children are lessons
       const apiSections = data.children || [];
-      const customSections = readCustomSections(courseId);
-      const pendingCustom = pruneCustomSections(courseId, customSections, apiSections);
-      setSections([...apiSections, ...pendingCustom]);
+           // The LMS is the only source: browser copies of saved sections (older versions kept them) brought back
+      // deleted sections and showed sub-sections as top-level ones, so they are cleared
+      clearCustomSections(courseId);
+      setSections(apiSections);
       // Course-level items keep fixed places (Objectives first; Summary, FAQ, Assessment last): a section added
       // later, e.g. at the end, is put back before them
       const loadedItems = readCourseItems(data, apiSections);
       if (needsReorder(apiSections, loadedItems)) {
         saveSectionOrder(orderedSections(regularSections(apiSections, loadedItems), loadedItems))
-          .then((ordered) => setSections([...ordered, ...pendingCustom]))
+         .then(setSections)
           .catch((err) => console.error('Failed to put the course-level items in place:', err));
       }
     } catch (err) {
       console.error('Failed to load course hierarchy:', err);
       const customSections = readCustomSections(courseId);
-      if (customSections.length > 0) {
-        setSections(customSections);
-      } else {
+      
         setErrorKey('COURSES.DETAIL.LOAD_ERROR');
-      }
+      
     } finally {
       setLoading(false);
     }
@@ -916,10 +883,10 @@ export default function CourseDetailsPage() {
                     )}
 
                     {/* Sub-sections (1.a, 1.b…): learners get them after the section's own lessons, in this order */}
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mt: 2, mb: 1 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mt: 2.5, mb: 1.5, pt: 2, borderTop: '1px solid #E5E7EB' }}>
                       <Typography
                         variant="caption"
-                        sx={{ fontWeight: 700, textTransform: 'uppercase', color: NEUTRAL.muted, letterSpacing: '0.5px' }}
+                        sx={{ fontWeight: 700, textTransform: 'uppercase', color: NEUTRAL.muted, letterSpacing: '0.5px', whiteSpace: 'nowrap', flexShrink: 0 }}
                       >
                         {t('SUB_SECTIONS.HEADING', { count: section.subSections?.length || 0 })}
                       </Typography>
@@ -928,7 +895,17 @@ export default function CourseDetailsPage() {
                           variant="outlined"
                           size="small"
                           onClick={() => handleAddSubSection(section)}
-                          sx={{ ...SMALL_OUTLINED_BUTTON_SX, py: 0.3 }}
+                          title={t('SUB_SECTIONS.ADD_TO', { name: section.name })}
+                          sx={{
+                            ...SMALL_OUTLINED_BUTTON_SX,
+                            py: 0.3,
+                            minWidth: 0,
+                            maxWidth: { xs: '100%', md: 420 },
+                            display: 'block',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
                         >
                           {t('SUB_SECTIONS.ADD_TO', { name: section.name })}
                         </CommonButton>
@@ -956,9 +933,9 @@ export default function CourseDetailsPage() {
                               borderLeft: `3px solid ${BRAND.primary}`,
                             }}
                           >
-                            <Box sx={{ minWidth: 0 }}>
-                              <Typography sx={{ fontSize: '13px', fontWeight: 600, color: NEUTRAL.ink }}>
-                                {subSectionPrefix(String(idx + 1), sIdx)} · {sub.name}
+                            <Box sx={{ minWidth: 0, flex: 1 }}>
+                              <Typography noWrap title={sub.name} sx={{ fontSize: '13px', fontWeight: 600, color: NEUTRAL.ink }}>
+                              {sub.name}
                               </Typography>
                               <Typography sx={{ fontSize: '11px', color: NEUTRAL.muted }}>
                                 {sub.status === 'unpublished' ? `${t('COURSE_ITEMS.NOT_PUBLISHED')} · ` : ''}

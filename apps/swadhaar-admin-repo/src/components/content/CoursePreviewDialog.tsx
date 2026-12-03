@@ -15,7 +15,6 @@ import ContentPreviewModal, { PreviewContentData } from '@/components/common/Con
 import { CourseHierarchyChild } from '@/services/CourseService';
 import { resolveMediaUrl } from '@/utils/API/APIEndpoints';
 import { BRAND, NEUTRAL } from '@/styles/customTheme';
-import { subSectionPrefix } from '@/utils/subSections';
 
 /**
  * Preview data for one LMS lesson: video / document URL from media.source, a test's id from
@@ -238,11 +237,11 @@ const CoursePreviewDialog: React.FC<CoursePreviewDialogProps> = ({
           {sections.map((section, sectionIndex) => {
             const open_ = expanded[sectionIndex] ?? true;
             const units = unitsOf(section);
-            // First lesson of each sub-section -> its heading ("1.a · name")
+            // First lesson of each sub-section -> its heading (the sub-section's name)
             const subHeadings = new Map<CourseHierarchyChild, string>();
-            (section.subSections || []).forEach((sub, subIndex) => {
+            (section.subSections || []).forEach((sub) => {
               const first = sub.children?.[0];
-              if (first) subHeadings.set(first, `${subSectionPrefix(String(sectionIndex + 1), subIndex)} · ${sub.name}`);
+              if (first) subHeadings.set(first, sub.name);
             });
             return (
               <Box key={section.identifier || sectionIndex}>
