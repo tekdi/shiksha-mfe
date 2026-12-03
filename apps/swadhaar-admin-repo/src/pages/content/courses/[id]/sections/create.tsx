@@ -477,45 +477,6 @@ const computeOrdering = (sectionPrefix: string, moduleCount: number): number => 
   return !Number.isNaN(parsedOrder) && parsedOrder > 0 ? parsedOrder : moduleCount + 1;
 };
 
-const buildLocalChildren = (blocks: SectionBlock[], status: string) =>
-  blocks.flatMap((b) => {
-    if (b.type === 'VIDEO WATCH' && b.videos?.length) {
-      return b.videos.map((v, i) => ({
-        identifier: v.id || `vid-${i}`,
-        lessonId: v.id || `vid-${i}`,
-        name: v.title || 'Video Lesson',
-        primaryCategory: 'Course Unit',
-        format: 'video',
-        status,
-        idealTime: Number.parseInt(v.duration ?? '', 10) || 5,
-      }));
-    }
-    if (b.type === 'PDF') {
-      return [{
-        identifier: b.id,
-        lessonId: b.id,
-        name: b.mediaName || 'PDF Document',
-        primaryCategory: 'Course Unit',
-        format: 'pdf',
-        status,
-        idealTime: 10,
-      }];
-    }
-    return [];
-  });
-
-// Persist a module to localStorage so it is immediately visible in the Course Details page
-const saveModuleLocally = (courseId: string, newModule: Record<string, unknown>, onError: () => void) => {
-  if (typeof window === 'undefined') return;
-  try {
-    const storageKey = `swadhaar_custom_modules_${courseId}`;
-    const existing = JSON.parse(localStorage.getItem(storageKey) || '[]');
-    localStorage.setItem(storageKey, JSON.stringify([...existing, newModule]));
-  } catch {
-    onError();
-  }
-};
-
 const getSaveSuccessMessage = (title: string, status: string, failedAttach: number): string => {
   if (failedAttach > 0) {
     return `Section "${title}" saved, but ${failedAttach} lesson(s) could not be added to it.`;
@@ -1016,24 +977,6 @@ const saveSection = async (ctx: SaveContext, status: 'draft' | 'published') => {
       }
     }
 
-    // Persist module to localStorage so it is immediately visible in Course Details page; a sub-section is
-    // shown inside its section instead, so it is never kept as a top-level section here
-    if (!ctx.placement) saveModuleLocally(
-      courseId,
-      {
-        moduleId,
-        identifier: moduleId,
-        name: effectiveTitle,
-        title: effectiveTitle,
-        description: descHtml,
-        ordering,
-        status,
-        children: buildLocalChildren(blocks, status),
-      },
-      () => {
-        // ignore localStorage error
-      }
-    );
 
     ctx.notify(failedAttach > 0 ? 'error' : 'success', getSaveSuccessMessage(effectiveTitle, status, failedAttach));
     ctx.redirect(1200);
