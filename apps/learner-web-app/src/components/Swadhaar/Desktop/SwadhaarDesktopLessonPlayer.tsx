@@ -15,7 +15,7 @@ import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
 import { fetchSwadhaarCourseTree } from '@learner/utils/API/SwadhaarService';
 import { useContentTracking } from '@learner/hooks/useContentTracking';
 import { SwadhaarContentPlayer } from '@learner/components/Swadhaar/Player/SwadhaarContentPlayer';
-import { SwadhaarSubSectionHeading, startsSubSection } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
+import { SwadhaarSubSectionList } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
 import SwadhaarDesktopHeader from './SwadhaarDesktopHeader';
 import SwadhaarDesktopCompletionModal, { CompletionMode, CompletionModalProps } from './SwadhaarDesktopCompletionModal';
 import SwadhaarDesktopAlertsPanel from './SwadhaarDesktopAlertsPanel';
@@ -840,14 +840,24 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                 };
 
                 const rootChildren = currentModule?.children || [];
-                return rootChildren.map((sub: any, sIdx: number) => (
-                  <React.Fragment key={sub.identifier || sub.id}>
-                    {startsSubSection(rootChildren, sIdx) && (
-                      <SwadhaarSubSectionHeading subSection={sub.subSection} sx={{ px: 2, fontSize: '11px' }} />
+                // The section's own lessons, then each sub-section as a group that opens and closes
+                return (
+                  <SwadhaarSubSectionList
+                    items={rootChildren}
+                    getId={(node: any) => node.identifier || node.id}
+                    activeId={currentLesson?.identifier || lessonId}
+                    isDone={(node: any) => {
+                      const id = node.identifier || node.id;
+                      return progressReady ? progression.isItemDone(id) : getStatusInfo(id, node._aliasIdentifiers).state === 'done';
+                    }}
+                    renderItem={(sub: any, sIdx: number) => (
+                      <React.Fragment key={sub.identifier || sub.id}>
+                        {renderTreeNode(sub, moduleId, sub.identifier || sub.id, sIdx, rootChildren, 0)}
+                      </React.Fragment>
                     )}
-                    {renderTreeNode(sub, moduleId, sub.identifier || sub.id, sIdx, rootChildren, 0)}
-                  </React.Fragment>
-                ));
+                    groupSx={{ mx: 2 }}
+                  />
+                );
               })()}
               <Box sx={{ height: 40 }} />
             </Box>
