@@ -82,7 +82,7 @@ export const SwadhaarSubSectionGroup: React.FC<SubSectionGroupProps> = ({ subSec
   return (
     <Box
       sx={[
-        { border: `1px solid ${allDone ? SUCCESS : '#E5E7EB'}`, borderRadius: '12px', mb: 1.5, overflow: 'hidden', bgcolor: '#fff' },
+        { border: `1px solid ${allDone ? SUCCESS : '#E5E7EB'}`, borderRadius: '12px', mb: 1.5, overflow: 'hidden', bgcolor: '#fff', flexShrink: 0 },
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >

@@ -6,7 +6,6 @@ import LockIcon from '@mui/icons-material/Lock';
 import TranslateIcon from '@mui/icons-material/Translate';
 import { useTranslation } from '@shared-lib';
 import { computeProgression, sectionsFromModules } from '@learner/utils/swadhaarProgression';
-import { subSectionLabel } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import UnfoldLessRoundedIcon from '@mui/icons-material/UnfoldLessRounded';
 import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded';
@@ -219,11 +218,6 @@ const ModuleNode: React.FC<{
             <Typography sx={{ fontSize: 10, fontFamily: 'Inter', color: '#999999', mt: 0.3, fontWeight: 400 }}>
               {subtopicText}
             </Typography>
-            {(node.subSections || []).map((sub: any) => (
-              <Typography key={sub.id} sx={{ fontSize: 11, fontFamily: 'Inter', fontWeight: 600, color: isLocked ? '#9CA3AF' : '#4B5563', mt: 0.5, lineHeight: 1.3 }}>
-                {subSectionLabel(sub)}
-              </Typography>
-            ))}
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
             <ArrowForwardIcon sx={{ color: isLocked ? '#D1D5DB' : (isCompleted ? SUCCESS : PRIMARY), fontSize: 24 }} />
