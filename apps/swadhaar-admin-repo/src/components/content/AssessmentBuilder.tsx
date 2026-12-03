@@ -9,7 +9,6 @@ import {
   Grid,
   TextField,
   FormControl,
-  Select,
   MenuItem,
   // FormControlLabel,
   Checkbox,
@@ -23,6 +22,7 @@ import {
   Chip,
   InputAdornment,
 } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutline';
@@ -1110,7 +1110,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                       Linked content
                     </Typography>
                     <FormControl size="small" fullWidth>
-                      <Select
+                      <SearchSelect
                         value={linkedContent}
                         onChange={(e) => setLinkedContent(e.target.value)}
                         sx={{
@@ -1127,7 +1127,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                             {opt === 'None' ? 'None (Standalone assessment)' : opt}
                           </MenuItem>
                         ))}
-                      </Select>
+                      </SearchSelect>
                     </FormControl>
                   </Box>
                 </Grid>
@@ -1331,7 +1331,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                           Question type
                         </Typography>
                         <FormControl size="small" fullWidth>
-                          <Select
+                          <SearchSelect
                             value={currentExpandedQuestion.type || 'Multiple choice – single answer'}
                             onChange={(e) => handleUpdateType(expandedIndex, e.target.value)}
                             sx={{
@@ -1348,7 +1348,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                                 {t}
                               </MenuItem>
                             ))}
-                          </Select>
+                          </SearchSelect>
                         </FormControl>
                       </Box>
                     </Grid>
@@ -1615,7 +1615,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                     Allowed attempts
                   </Typography>
                   <FormControl size="small" fullWidth>
-                    <Select
+                    <SearchSelect
                       value={attempts}
                       onChange={(e) => setAttempts(e.target.value)}
                       sx={{
@@ -1632,7 +1632,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                       <MenuItem value="3">3 attempts</MenuItem>
                       <MenuItem value="2">2 attempts</MenuItem>
                       <MenuItem value="1">1 attempt</MenuItem>
-                    </Select>
+                    </SearchSelect>
                   </FormControl>
                 </Box>
 
@@ -1918,7 +1918,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
               Difficulty
             </Typography>
             <FormControl size="small" fullWidth>
-              <Select
+              <SearchSelect
                 value={genDifficulty}
                 onChange={(e) => setGenDifficulty(e.target.value)}
                 sx={{ borderRadius: '6px', fontSize: '13px' }}
@@ -1926,7 +1926,7 @@ export function AssessmentBuilder({ assessmentId, onCreated, onCancel }: Readonl
                 <MenuItem value="Easy">Easy</MenuItem>
                 <MenuItem value="Medium">Medium</MenuItem>
                 <MenuItem value="Hard">Hard</MenuItem>
-              </Select>
+              </SearchSelect>
             </FormControl>
           </Box>
         </DialogContent>

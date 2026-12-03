@@ -19,7 +19,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
-import { sanitizeRichHtml } from '@/components/content/RichTextField';
+import { sanitizeRichHtml, RICH_TABLE_SX } from '@/components/content/RichTextField';
 import CloseIcon from '@mui/icons-material/Close';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutline';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
@@ -473,7 +473,7 @@ export const ContentPreviewModal: React.FC<ContentPreviewModalProps> = ({ open, 
             )}
             {content.html && (
               <Box
-                sx={{ fontSize: '14px', color: NEUTRAL.ink, '& p': { m: 0 } }}
+                sx={{ fontSize: '14px', color: NEUTRAL.ink, '& p': { m: 0 }, ...RICH_TABLE_SX }}
                 dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(content.html) }}
               />
             )}
@@ -493,7 +493,7 @@ export const ContentPreviewModal: React.FC<ContentPreviewModalProps> = ({ open, 
                 </AccordionSummary>
                 <AccordionDetails>
                   <Box
-                    sx={{ fontSize: '14px', color: NEUTRAL.ink, '& p': { mt: 0 } }}
+                    sx={{ fontSize: '14px', color: NEUTRAL.ink, '& p': { mt: 0 }, ...RICH_TABLE_SX }}
                     dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(faq.answer || '') }}
                   />
                 </AccordionDetails>

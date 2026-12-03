@@ -48,7 +48,7 @@ const CommonSelect: React.FC<CommonSelectProps> = ({
   name,
   fullWidth = true,
   sx,
-  searchable = false,
+  searchable = true,
   searchPlaceholder,
 }) => (
   <Box sx={{ width: fullWidth ? '100%' : 'auto' }}>

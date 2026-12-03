@@ -2,7 +2,8 @@ import RichTextField from './RichTextField';
 import React from 'react';
 import { renderRequiredLabel } from '@/components/common/RequiredLabel';
 import Link from 'next/link';
-import { Alert, Box, Button, Chip, FormControl, MenuItem, Paper, Select, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, FormControl, MenuItem, Paper, TextField, Typography } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 
 /** Shared building blocks for the content library create/edit pages (video, PDF, assessment). */
 
@@ -285,7 +286,7 @@ export const LanguageSelect: React.FC<LanguageSelectProps> = ({ value, onChange 
       {renderRequiredLabel('Language *')}
     </Typography>
     <FormControl size="small" fullWidth>
-      <Select
+      <SearchSelect
         value={value}
         displayEmpty
         renderValue={(selected) => (selected ? String(selected) : <span style={{ color: '#9CA3AF' }}>Select language</span>)}
@@ -301,7 +302,7 @@ export const LanguageSelect: React.FC<LanguageSelectProps> = ({ value, onChange 
       >
         <MenuItem value="Hindi">Hindi</MenuItem>
         <MenuItem value="English">English</MenuItem>
-      </Select>
+      </SearchSelect>
     </FormControl>
   </Box>
 );

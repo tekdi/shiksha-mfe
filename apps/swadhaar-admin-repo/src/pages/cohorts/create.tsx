@@ -1,30 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/router';
-import {
-  Box,
-  Typography,
-  Button,
-  Card,
-  Grid,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TablePagination,
-  Checkbox,
-  Breadcrumbs,
-  Link as MuiLink,
-  CircularProgress,
-  IconButton,
-  Tooltip,
-  Snackbar,
-  Alert,
-  Select,
-  MenuItem,
-  FormControl,
-} from '@mui/material';
+import { Box, Typography, Button, Card, Grid, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination, Checkbox, Breadcrumbs, Link as MuiLink, CircularProgress, IconButton, Tooltip, Snackbar, Alert, MenuItem, FormControl } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
@@ -1136,7 +1113,7 @@ export default function CreateCohortPage() {
                         </Typography>
                       </Tooltip>
                       <FormControl size="small">
-                        <Select
+                        <SearchSelect
                           value={member.roleInGroup}
                           onChange={(e) => handleChangeRole(member.userId, e.target.value as CohortRoleCode)}
                           inputProps={{ 'aria-label': `Role of ${member.name} in this group` }}
@@ -1147,7 +1124,7 @@ export default function CreateCohortPage() {
                               {groupRoleLabels[code]}
                             </MenuItem>
                           ))}
-                        </Select>
+                        </SearchSelect>
                       </FormControl>
                       <Tooltip title="Remove">
                         <IconButton

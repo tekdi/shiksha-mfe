@@ -4,34 +4,8 @@ import { getTenantRoles, roleLabelFor, TenantRole, toRoleOptions } from '@/servi
 import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import { apiErrorMessage, runWithConcurrency } from '@/utils/concurrency';
 import { useRouter } from 'next/router';
-import {
-  Box,
-  Typography,
-  Button,
-  Chip,
-  Card,
-  Grid,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TablePagination,
-  Checkbox,
-  Tooltip,
-  CircularProgress,
-  Breadcrumbs,
-  Link as MuiLink,
-  Snackbar,
-  Alert,
-  MenuItem,
-  Select,
-  FormControl,
-  TextField,
-  InputAdornment,
-  IconButton
-} from '@mui/material';
+import { Box, Typography, Button, Chip, Card, Grid, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TablePagination, Checkbox, Tooltip, CircularProgress, Breadcrumbs, Link as MuiLink, Snackbar, Alert, MenuItem, FormControl, TextField, InputAdornment, IconButton } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import NavigateNextIcon from '@mui/icons-material/NavigateNext';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -699,7 +673,7 @@ export default function GroupDetailsPage() {
           {/* Group role: Learner / Reviewer in this group only */}
           <TableCell sx={{ borderBottom: '1px solid #F3F4F6', py: 1.3 }}>
             <FormControl size="small">
-              <Select
+              <SearchSelect
                 value={row.cohortRoleCode}
                 disabled={savingRoleIds.has(row.id)}
                 onChange={(e) => handleRowGroupRoleChange(row, e.target.value as CohortRoleCode)}
@@ -711,7 +685,7 @@ export default function GroupDetailsPage() {
                     {groupRoleLabels[code]}
                   </MenuItem>
                 ))}
-              </Select>
+              </SearchSelect>
             </FormControl>
           </TableCell>
 
@@ -1005,7 +979,7 @@ export default function GroupDetailsPage() {
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
                 {/* Group role filter (Learner / Reviewer in this group) */}
                 <FormControl size="small" sx={{ minWidth: 140 }}>
-                  <Select
+                  <SearchSelect
                     value={groupRoleFilter}
                     onChange={(e) => {
                       setGroupRoleFilter(e.target.value as 'all' | CohortRoleCode);
@@ -1022,12 +996,12 @@ export default function GroupDetailsPage() {
                         {groupRoleLabels[code]}s
                       </MenuItem>
                     ))}
-                  </Select>
+                  </SearchSelect>
                 </FormControl>
 
                 {/* Own role filter */}
                 <FormControl size="small" sx={{ minWidth: 120 }}>
-                  <Select
+                  <SearchSelect
                     value={roleFilter}
                     onChange={(e) => {
                       setRoleFilter(e.target.value);
@@ -1048,7 +1022,7 @@ export default function GroupDetailsPage() {
                         {option.label}
                       </MenuItem>
                     ))}
-                  </Select>
+                  </SearchSelect>
                 </FormControl>
               </Box>
             </Box>
@@ -1458,7 +1432,7 @@ export default function GroupDetailsPage() {
       >
         <Box sx={{ pt: 1 }}>
           <FormControl fullWidth size="small">
-            <Select
+            <SearchSelect
               value={newGroupRole}
               onChange={(e) => setNewGroupRole(e.target.value as CohortRoleCode)}
               sx={{ fontSize: '13.5px' }}
@@ -1468,7 +1442,7 @@ export default function GroupDetailsPage() {
                   {groupRoleLabels[code]}
                 </MenuItem>
               ))}
-            </Select>
+            </SearchSelect>
           </FormControl>
           <Typography sx={{ fontSize: '12px', color: '#6B7280', mt: 1.5 }}>
             Applies to this group only. Their own role (Admin, Trainer, DI, ARM) does not change.

@@ -1,16 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Box,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  Button,
-  Grid,
-  TextField,
-  Typography,
-  Autocomplete,
-} from '@mui/material';
+import { Box, FormControl, InputLabel, MenuItem, Button, Grid, TextField, Typography, Autocomplete } from '@mui/material';
+import SearchSelect from '@/components/common/SearchSelect';
 import FilterAltOffIcon from '@mui/icons-material/FilterAltOff';
 import { useTranslation } from 'next-i18next';
 import SearchableSelect, { SearchableSelectOption } from './SearchableSelect';
@@ -298,7 +288,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
               <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
                 Status
               </Typography>
-              <Select
+              <SearchSelect
                 fullWidth
                 size="small"
                 value={values.status || 'all'}
@@ -316,7 +306,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
                     {st.label}
                   </MenuItem>
                 ))}
-              </Select>
+              </SearchSelect>
             </Grid>
           )}
 
@@ -345,7 +335,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
               <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
                 {roleLabel}
               </Typography>
-              <Select
+              <SearchSelect
                 fullWidth
                 size="small"
                 value={values.role || 'all'}
@@ -368,7 +358,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
                     <MenuItem value="Admin">Admin</MenuItem>
                   </>
                 )}
-              </Select>
+              </SearchSelect>
             </Grid>
           )}
 
@@ -408,7 +398,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
             <Typography variant="caption" sx={{ fontWeight: 600, color: '#374151', mb: 0.6, display: 'block' }}>
               Branch
             </Typography>
-            <Select
+            <SearchSelect
               fullWidth
               size="small"
               value={values.branch || values.block || 'all'}
@@ -421,7 +411,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
                   {b.label}
                 </MenuItem>
               ))}
-            </Select>
+            </SearchSelect>
           </Grid>
           </>
           )}
@@ -509,7 +499,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
         <Grid item xs={12} sm={6} md={showProgram ? 2.2 : 2.75}>
           <FormControl fullWidth size="small" disabled={!values.district || values.district === 'all'}>
             <InputLabel id="block-select-label">{showBranch ? 'Branch' : 'Block'}</InputLabel>
-            <Select
+            <SearchSelect
               labelId="block-select-label"
               value={values.branch || values.block || ''}
               label={showBranch ? 'Branch' : 'Block'}
@@ -523,7 +513,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
                   {b.label}
                 </MenuItem>
               ))}
-            </Select>
+            </SearchSelect>
           </FormControl>
         </Grid>
 
@@ -532,7 +522,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
           <Grid item xs={12} sm={6} md={showProgram ? 2.2 : 2.75}>
             <FormControl fullWidth size="small" disabled={!values.block || values.block === 'all'}>
               <InputLabel id="village-select-label">Village</InputLabel>
-              <Select
+              <SearchSelect
                 labelId="village-select-label"
                 value={values.village || ''}
                 label="Village"
@@ -546,7 +536,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
                     {v.label}
                   </MenuItem>
                 ))}
-              </Select>
+              </SearchSelect>
             </FormControl>
           </Grid>
         )}
@@ -556,7 +546,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
           <Grid item xs={12} sm={6} md={2.2}>
             <FormControl fullWidth size="small">
               <InputLabel id="program-select-label">Program</InputLabel>
-              <Select
+              <SearchSelect
                 labelId="program-select-label"
                 value={values.program || ''}
                 label="Program"
@@ -570,7 +560,7 @@ export const SDBVHierarchyFilter: React.FC<SDBVHierarchyFilterProps> = ({
                     {p.label}
                   </MenuItem>
                 ))}
-              </Select>
+              </SearchSelect>
             </FormControl>
           </Grid>
         )}
