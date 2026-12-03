@@ -304,10 +304,6 @@ export default function CourseDetailsPage() {
       }
     } catch (err) {
       console.error('Failed to load course hierarchy:', err);
-      const customSections = readCustomSections(courseId);
-      
-        setErrorKey('COURSES.DETAIL.LOAD_ERROR');
-      
     } finally {
       setLoading(false);
     }
