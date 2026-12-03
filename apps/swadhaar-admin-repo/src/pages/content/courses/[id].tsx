@@ -175,8 +175,11 @@ const pruneCustomSections = (
   customSections: CourseHierarchyChild[],
   apiSections: any[]
 ): CourseHierarchyChild[] => {
+  // A sub-section the API returns inside its section counts as returned too
   const apiIds = new Set(
-    apiSections.flatMap((s: any) => [s.moduleId, s.identifier, s.id].filter(Boolean))
+    apiSections.flatMap((s: any) =>
+      [s, ...(s.subSections || [])].flatMap((m: any) => [m.moduleId, m.identifier, m.id].filter(Boolean))
+    )
   );
   const pendingCustom = customSections.filter(
     (c: any) => isLmsId(c.moduleId) && !apiIds.has(c.moduleId) && !apiIds.has(c.identifier)
@@ -927,7 +930,7 @@ export default function CourseDetailsPage() {
                           onClick={() => handleAddSubSection(section)}
                           sx={{ ...SMALL_OUTLINED_BUTTON_SX, py: 0.3 }}
                         >
-                          {t('SUB_SECTIONS.ADD')}
+                          {t('SUB_SECTIONS.ADD_TO', { name: section.name })}
                         </CommonButton>
                       )}
                     </Box>

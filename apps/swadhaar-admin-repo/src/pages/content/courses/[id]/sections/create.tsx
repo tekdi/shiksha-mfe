@@ -1016,8 +1016,9 @@ const saveSection = async (ctx: SaveContext, status: 'draft' | 'published') => {
       }
     }
 
-    // Persist module to localStorage so it is immediately visible in Course Details page
-    saveModuleLocally(
+    // Persist module to localStorage so it is immediately visible in Course Details page; a sub-section is
+    // shown inside its section instead, so it is never kept as a top-level section here
+    if (!ctx.placement) saveModuleLocally(
       courseId,
       {
         moduleId,
