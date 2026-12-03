@@ -30,7 +30,7 @@ import { sendCourseCompleteNotification } from '@learner/utils/API/NotificationS
 import { useTenant } from '@learner/context/TenantContext';
 import { computeProgression } from '@learner/utils/swadhaarProgression';
 import { SwadhaarBlockTypeLabel } from '@learner/components/Swadhaar/SwadhaarBlockTypeIcon';
-import { SwadhaarSubSectionHeading, startsSubSection } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
+import { SwadhaarSubSectionList } from '@learner/components/Swadhaar/SwadhaarSubSectionHeading';
 import { useTranslation } from '@shared-lib';
 import { telemetryFactory } from '@learner/utils/telemtery';
 import { addAlert, getUnreadCount } from '@learner/utils/alertsStore';
@@ -385,11 +385,13 @@ export default function SubtopicDetailsPage() {
                       </Typography>
                     </Box>
                   )}
-                  {subtopics.map((sub: any, idx: number) => (
+                  {/* The section's own lessons, then each sub-section as a group that opens and closes */}
+                  <SwadhaarSubSectionList
+                    items={subtopics}
+                    getId={(sub: any) => sub.identifier || sub.id}
+                    isDone={(sub: any) => sub.completionPercentage >= 70}
+                    renderItem={(sub: any) => (
                     <React.Fragment key={sub.identifier || sub.id}>
-                      {startsSubSection(subtopics, idx) && (
-                        <SwadhaarSubSectionHeading subSection={sub.subSection} sx={{ fontSize: 12, mt: idx === 0 ? 0 : 1 }} />
-                      )}
                       <HierarchyNode
                         node={sub}
                         courseId={courseId}
@@ -405,7 +407,8 @@ export default function SubtopicDetailsPage() {
                         expandedSubtopicId={expandedSubtopicId}
                       />
                     </React.Fragment>
-                  ))}
+                    )}
+                  />
                 </Box>
               )}
 
