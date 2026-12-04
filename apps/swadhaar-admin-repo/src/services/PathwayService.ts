@@ -177,24 +177,39 @@ export const getPathwayEnrolled = async (pathwayId: string): Promise<{ groupIds:
  * Puts a course in a learning path (or takes it out with `null`) through the course's `params.pathwayId`:
  * PATCH /lms-service/v1/courses/:courseId (no userId query). The service replaces `params` as a whole, so the course is read first
  * and its other params are sent back with pathwayId added or removed. The path's selected certificate template is stored
- * alongside it as `params.certificateTemplateId` (and removed with the course).
+ * alongside it as `params.certificateTemplateId`, and its position in the path as `params.pathwayStep` (both removed
+ * with the course).
  */
 export const setCoursePathway = async (
   courseId: string,
   pathwayId: string | null,
-  certificateTemplateId?: string
+  certificateTemplateId?: string,
+  step?: number
 ): Promise<void> => {
   try {
     const headers = getServiceHeaders();
     const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
     const current = await get(courseUrl, headers);
-    const { pathwayId: currentPathwayId, certificateTemplateId: currentTemplateId, ...otherParams } =
-      current?.data?.result?.params || {};
+    const {
+      pathwayId: currentPathwayId,
+      pathwayStep: currentStep,
+      certificateTemplateId: currentTemplateId,
+      ...otherParams
+    } = current?.data?.result?.params || {};
     const nextTemplateId = pathwayId ? certificateTemplateId || undefined : undefined;
-    if ((currentPathwayId || null) === pathwayId && (currentTemplateId || undefined) === nextTemplateId) return;
+    // The course's position in the path (1 = first), saved so the learner lists the courses in the path's order
+    const nextStep = pathwayId && step ? step : undefined;
+    if (
+      (currentPathwayId || null) === pathwayId &&
+      (currentTemplateId || undefined) === nextTemplateId &&
+      (currentStep || undefined) === nextStep
+    ) {
+      return;
+    }
 
     const params: Record<string, any> = { ...otherParams };
     if (pathwayId) params.pathwayId = pathwayId;
+    if (nextStep) params.pathwayStep = nextStep;
     if (nextTemplateId) params.certificateTemplateId = nextTemplateId;
     await patch(courseUrl, { params, ...statusOf(current) }, headers);
   } catch (error) {
