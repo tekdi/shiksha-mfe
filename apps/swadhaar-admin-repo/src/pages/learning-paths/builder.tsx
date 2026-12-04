@@ -188,7 +188,9 @@ export default function LearningPathBuilderPage() {
         setPathName(pathway?.name || '');
         setPathDescription(pathway?.description || '');
         // A course belongs to a path through its params.pathwayId
-        const linked = courses.filter((c) => c.params?.pathwayId === pathwayId);
+               // ...and its saved position is params.pathwayStep: show the courses in that order (those without one last)
+        const stepOf = (c: any) => Number(c.params?.pathwayStep) || Number.MAX_SAFE_INTEGER;
+        const linked = courses.filter((c) => c.params?.pathwayId === pathwayId).sort((a, b) => stepOf(a) - stepOf(b));
         linkedCourseIds.current = linked.map((c) => c.identifier);
         const savedTemplateId = linked.find((c) => c.params?.certificateTemplateId)?.params?.certificateTemplateId;
         if (savedTemplateId) setCertificateTemplate(savedTemplateId);
@@ -378,7 +380,10 @@ export default function LearningPathBuilderPage() {
          // Never save a course without a template: fall back to the shared default
       const templateToAttach = certificateTemplate || DEFAULT_CERTIFICATE_TEMPLATE_ID;
       await Promise.all([
-        ...courseIds.map((id) => setCoursePathway(id, savedPathwayId, generateCertificate ? templateToAttach : '')),
+        // The step is the course's position in the sequence, saved as params.pathwayStep
+        ...courseIds.map((id, index) =>
+          setCoursePathway(id, savedPathwayId, generateCertificate ? templateToAttach : '', index + 1)
+        ),
         ...removed.map((id) => setCoursePathway(id, null)),
       ]);
       linkedCourseIds.current = courseIds;
