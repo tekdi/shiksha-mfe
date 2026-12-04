@@ -744,9 +744,9 @@ export default function BulkUploadUsersPage() {
                 <Typography sx={{ fontSize: '30px', fontWeight: 700, color: '#1D5B34' }}>
                   {createdCount}
                 </Typography>
-                <Typography sx={{ fontSize: '12px', color: '#6B6862' }}>
+                {/* <Typography sx={{ fontSize: '12px', color: '#6B6862' }}>
                   Welcome email / SMS sent to each
-                </Typography>
+                </Typography> */}
               </Paper>
             </Grid>
 

@@ -754,8 +754,7 @@ export default function UserDetailsPage() {
             >
               {t('USERS.DETAIL.BTN_SEND_NOTIFICATION')}
             </Button>
-       <Tooltip title={userEmail ? '' : t('USERS.DETAIL.RESEND_WELCOME_NO_EMAIL')}>
-              {/* A disabled button gets no hover events, so the tooltip sits on this wrapper */}
+       {/* <Tooltip title={userEmail ? '' : t('USERS.DETAIL.RESEND_WELCOME_NO_EMAIL')}>
               <span>
                 <Button
                   variant="outlined"
@@ -777,7 +776,7 @@ export default function UserDetailsPage() {
                   {t('USERS.DETAIL.BTN_RESEND_WELCOME')}
                 </Button>
               </span>
-            </Tooltip>
+            </Tooltip> */}
             <Button
               variant="outlined"
               size="small"
