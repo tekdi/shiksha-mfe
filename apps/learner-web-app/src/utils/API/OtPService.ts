@@ -2,9 +2,11 @@ import { API_ENDPOINTS, INTERFACE_API_ENDPOINTS } from "./EndUrls";
 import { post } from "./RestClient";
 
 interface SendOTPParams {
-  whatsapp: string;
+  /** 10-digit number. Give mobile, whatsapp or both: the OTP is asked for on WhatsApp on whichever is given. */
+  mobile?: string;
+  /** WhatsApp number; defaults to the mobile number. The backend falls back to SMS if WhatsApp fails. */
+  whatsapp?: string;
   reason: string;
-  mobile:string
 }
 interface VerifyOTPParams {
   mobile: string;
@@ -32,7 +34,9 @@ export const sendOTP = async ({
   const apiUrl: string = API_ENDPOINTS.sendOTP;
 
   try {
-    const response = await post(apiUrl, {mobile, whatsapp: mobile, reason });
+    // Ask for WhatsApp first (same number unless given); the backend falls back to SMS on failure
+    const number = whatsapp || mobile;
+    const response = await post(apiUrl, { mobile: mobile || number, whatsapp: number, reason });
     return response?.data;
   } catch (error) {
     console.error("error in login", error);

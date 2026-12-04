@@ -331,7 +331,34 @@ export const fetchSwadhaarModuleLessons = async (
   };
 };
 
-/** Every course a user is enrolled in (GET lms-service/v1/enrollments/users-courses?userId=), in course order. */
+/**
+ * Orders enrolled courses by learning path, then by the step the Path Builder saved (`params.pathwayStep`).
+ * Courses of one path stay together; paths are ordered by their earliest course `ordering`; a course without
+ * a step follows the stepped ones; courses in no path come last. The LMS lists courses by `ordering` (creation
+ * order), which says nothing about the path's sequence.
+ */
+export const sortByLearningPath = (courses: any[]): any[] => {
+  const MAX = Number.MAX_SAFE_INTEGER;
+  const pathRank = new Map<string, number>();
+  courses.forEach((course) => {
+    const pathwayId = course.params?.pathwayId;
+    if (pathwayId) pathRank.set(pathwayId, Math.min(pathRank.get(pathwayId) ?? MAX, course.ordering ?? MAX));
+  });
+  return [...courses].sort((a, b) => {
+    const pathA = a.params?.pathwayId;
+    const pathB = b.params?.pathwayId;
+    if (!pathA !== !pathB) return pathA ? -1 : 1;
+    if (pathA && pathB && pathA !== pathB) {
+      return (pathRank.get(pathA) ?? MAX) - (pathRank.get(pathB) ?? MAX) || (pathA < pathB ? -1 : 1);
+    }
+    const stepA = Number(a.params?.pathwayStep) || MAX;
+    const stepB = Number(b.params?.pathwayStep) || MAX;
+    if (stepA !== stepB) return stepA < stepB ? -1 : 1;
+    return (a.ordering ?? MAX) - (b.ordering ?? MAX);
+  });
+};
+
+/** Every course a user is enrolled in (GET lms-service/v1/enrollments/users-courses?userId=), in learning path order. */
 const fetchUserEnrollments = async (userId: string): Promise<any[]> => {
   const headers = lmsHeaders();
   const courses: any[] = [];
@@ -350,9 +377,7 @@ const fetchUserEnrollments = async (userId: string): Promise<any[]> => {
     if (page.length === 0) break;
   } while (courses.length < total);
 
-  return courses.sort(
-    (a, b) => (a.ordering ?? Number.MAX_SAFE_INTEGER) - (b.ordering ?? Number.MAX_SAFE_INTEGER)
-  );
+  return sortByLearningPath(courses);
 };
 
 /** Language name of an LMS course (courses.language, else params.language); legacy courses without one are English. */
@@ -603,6 +628,7 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
         posterImage: course.image,
         language: courseLanguageOf(course),
         pathwayId: course.params?.pathwayId,
+        pathwayStep: course.params?.pathwayStep,
         children: hierarchy.children,
         trackingStatus: hierarchy.trackingStatus,
       };
@@ -664,7 +690,9 @@ export const buildSwadhaarLevels = (
   return courses.map((course: any, idx: number) => {
     const modules = course.children || [];
     const percent = percentOf(course);
-    const isUnlocked = idx === 0 || Math.round(previousPercent) >= SWADHAAR_DONE_PERCENT;
+    // The unlock chain runs inside a learning path: the first course of the next path starts open
+    const startsPath = idx === 0 || courses[idx - 1]?.pathwayId !== course.pathwayId;
+    const isUnlocked = startsPath || Math.round(previousPercent) >= SWADHAAR_DONE_PERCENT;
     previousPercent = percent;
     return {
       id: course.identifier,
