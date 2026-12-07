@@ -43,12 +43,12 @@ export default function CFLHomePage() {
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
-  const { trainers, groups, loading, error } = useCFLTrainers(tenantId);
+  const { trainers, loading, error } = useCFLTrainers(tenantId);
 
   // The dashboard lists the learning paths the team is in (a course assigned on its own is listed by its name);
   // opening one shows its learners, judged by that path's courses only
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
-  const entries = useMemo(() => buildDashboardEntries(trainers, groups), [trainers, groups]);
+  const entries = useMemo(() => buildDashboardEntries(trainers), [trainers]);
   const openEntry = entries.find((e) => e.id === openEntryId) || null;
   const showEntryList = entries.length > 0 && !openEntry;
   const shownLearners = openEntry ? learnersOfEntry(trainers, openEntry) : trainers;
@@ -123,7 +123,6 @@ export default function CFLHomePage() {
       <>
         <CFLDesktopHome
           trainers={trainers}
-          groups={groups}
           loading={loading}
           error={error}
           username={username}
