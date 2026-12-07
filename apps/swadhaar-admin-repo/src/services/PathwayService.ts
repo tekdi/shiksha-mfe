@@ -172,7 +172,23 @@ export const getPathwayEnrolled = async (pathwayId: string): Promise<{ groupIds:
   });
   return { groupIds: Array.from(groupIds), userIds: Array.from(userIds) };
 };
-
+/**
+ * The LMS replaces a course's `params` as a whole, so every update reads the course and writes it back. Two updates to
+ * the same course that overlap (saving a path, then enrolling a group at once) would each start from the same old
+ * params and the second write would drop the first one's change. Updates to one course run one after another here,
+ * each reading the params the previous one left.
+ */
+const courseQueues = new Map<string, Promise<unknown>>();
+const withCourseLock = <T,>(courseId: string, task: () => Promise<T>): Promise<T> => {
+  const run = (courseQueues.get(courseId) || Promise.resolve()).then(task);
+  const tail = run.catch(() => undefined);
+  courseQueues.set(courseId, tail);
+  // Forget the course once its queue is empty so the map does not grow
+  tail.then(() => {
+    if (courseQueues.get(courseId) === tail) courseQueues.delete(courseId);
+  });
+  return run;
+};
 /**
  * Puts a course in a learning path (or takes it out with `null`) through the course's `params.pathwayId`:
  * PATCH /lms-service/v1/courses/:courseId (no userId query). The service replaces `params` as a whole, so the course is read first
