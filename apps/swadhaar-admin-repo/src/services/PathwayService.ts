@@ -172,6 +172,7 @@ export const getPathwayEnrolled = async (pathwayId: string): Promise<{ groupIds:
   });
   return { groupIds: Array.from(groupIds), userIds: Array.from(userIds) };
 };
+
 /**
  * The LMS replaces a course's `params` as a whole, so every update reads the course and writes it back. Two updates to
  * the same course that overlap (saving a path, then enrolling a group at once) would each start from the same old
@@ -189,45 +190,54 @@ const withCourseLock = <T,>(courseId: string, task: () => Promise<T>): Promise<T
   });
   return run;
 };
+
 /**
  * Puts a course in a learning path (or takes it out with `null`) through the course's `params.pathwayId`:
  * PATCH /lms-service/v1/courses/:courseId (no userId query). The service replaces `params` as a whole, so the course is read first
  * and its other params are sent back with pathwayId added or removed. The path's selected certificate template is stored
  * alongside it as `params.certificateTemplateId`, and its position in the path as `params.pathwayStep` (both removed
- * with the course).
+ * with the course). The path's name is saved as `params.pathwayName` for the learner's list of paths.
  */
 export const setCoursePathway = async (
   courseId: string,
   pathwayId: string | null,
   certificateTemplateId?: string,
-  step?: number
+  step?: number,
+  pathwayName?: string
 ): Promise<void> => {
   try {
-    const headers = getServiceHeaders();
-    const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
-    const current = await get(courseUrl, headers);
-    const {
-      pathwayId: currentPathwayId,
-      pathwayStep: currentStep,
-      certificateTemplateId: currentTemplateId,
-      ...otherParams
-    } = current?.data?.result?.params || {};
-    const nextTemplateId = pathwayId ? certificateTemplateId || undefined : undefined;
-    // The course's position in the path (1 = first), saved so the learner lists the courses in the path's order
-    const nextStep = pathwayId && step ? step : undefined;
-    if (
-      (currentPathwayId || null) === pathwayId &&
-      (currentTemplateId || undefined) === nextTemplateId &&
-      (currentStep || undefined) === nextStep
-    ) {
-      return;
-    }
+    await withCourseLock(courseId, async () => {
+      const headers = getServiceHeaders();
+      const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
+      const current = await get(courseUrl, headers);
+      const {
+        pathwayId: currentPathwayId,
+        pathwayStep: currentStep,
+        pathwayName: currentName,
+        certificateTemplateId: currentTemplateId,
+        ...otherParams
+      } = current?.data?.result?.params || {};
+      const nextTemplateId = pathwayId ? certificateTemplateId || undefined : undefined;
+      // The course's position in the path (1 = first), saved so the learner lists the courses in the path's order
+      const nextStep = pathwayId && step ? step : undefined;
+      // The path's name, saved so the learner lists the path by name without asking the pathway service
+      const nextName = pathwayId ? pathwayName || undefined : undefined;
+      if (
+        (currentPathwayId || null) === pathwayId &&
+        (currentTemplateId || undefined) === nextTemplateId &&
+        (currentStep || undefined) === nextStep &&
+        (currentName || undefined) === nextName
+      ) {
+        return;
+      }
 
-    const params: Record<string, any> = { ...otherParams };
-    if (pathwayId) params.pathwayId = pathwayId;
-    if (nextStep) params.pathwayStep = nextStep;
-    if (nextTemplateId) params.certificateTemplateId = nextTemplateId;
-    await patch(courseUrl, { params, ...statusOf(current) }, headers);
+      const params: Record<string, any> = { ...otherParams };
+      if (pathwayId) params.pathwayId = pathwayId;
+      if (nextStep) params.pathwayStep = nextStep;
+      if (nextName) params.pathwayName = nextName;
+      if (nextTemplateId) params.certificateTemplateId = nextTemplateId;
+      await patch(courseUrl, { params, ...statusOf(current) }, headers);
+    });
   } catch (error) {
     console.error(`Error in PathwayService.setCoursePathway for ${courseId}:`, error);
     throw error;
@@ -242,11 +252,13 @@ export const addPathwayCohorts = async (courseIds: string[], cohortIds: string[]
   const headers = getServiceHeaders();
   await Promise.all(
     courseIds.map(async (courseId) => {
-      const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
-      const current = await get(courseUrl, headers);
-      const params = current?.data?.result?.params || {};
-      const merged = Array.from(new Set([...(params.enrolledCohortIds || []), ...cohortIds]));
-      await patch(courseUrl, { params: { ...params, enrolledCohortIds: merged }, ...statusOf(current) }, headers);
+      return withCourseLock(courseId, async () => {
+        const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
+        const current = await get(courseUrl, headers);
+        const params = current?.data?.result?.params || {};
+        const merged = Array.from(new Set([...(params.enrolledCohortIds || []), ...cohortIds]));
+        await patch(courseUrl, { params: { ...params, enrolledCohortIds: merged }, ...statusOf(current) }, headers);
+      });
     })
   );
 };
@@ -259,11 +271,13 @@ export const addPathwayUsers = async (courseIds: string[], userIds: string[]): P
   const headers = getServiceHeaders();
   await Promise.all(
     courseIds.map(async (courseId) => {
-      const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
-      const current = await get(courseUrl, headers);
-      const params = current?.data?.result?.params || {};
-      const merged = Array.from(new Set([...(params.enrolledUserIds || []), ...userIds]));
-      await patch(courseUrl, { params: { ...params, enrolledUserIds: merged }, ...statusOf(current) }, headers);
+      return withCourseLock(courseId, async () => {
+        const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
+        const current = await get(courseUrl, headers);
+        const params = current?.data?.result?.params || {};
+        const merged = Array.from(new Set([...(params.enrolledUserIds || []), ...userIds]));
+        await patch(courseUrl, { params: { ...params, enrolledUserIds: merged }, ...statusOf(current) }, headers);
+      });
     })
   );
 };
@@ -278,11 +292,13 @@ export const assignCohortToCourses = async (courseIds: string[], cohortId: strin
   const headers = getServiceHeaders();
   await Promise.all(
     courseIds.map(async (courseId) => {
-      const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
-      const current = await get(courseUrl, headers);
-      const params = current?.data?.result?.params || {};
-      const enrolled = Array.from(new Set([...(params.enrolledCohortIds || []), cohortId]));
-      await patch(courseUrl, { params: { ...params, cohortId, enrolledCohortIds: enrolled }, ...statusOf(current) }, headers);
+      return withCourseLock(courseId, async () => {
+        const courseUrl = `${API_ENDPOINTS.lmsCourses}/${courseId}`;
+        const current = await get(courseUrl, headers);
+        const params = current?.data?.result?.params || {};
+        const enrolled = Array.from(new Set([...(params.enrolledCohortIds || []), cohortId]));
+        await patch(courseUrl, { params: { ...params, cohortId, enrolledCohortIds: enrolled }, ...statusOf(current) }, headers);
+      });
     })
   );
 };

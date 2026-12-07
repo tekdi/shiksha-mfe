@@ -382,7 +382,7 @@ export default function LearningPathBuilderPage() {
       await Promise.all([
         // The step is the course's position in the sequence, saved as params.pathwayStep
         ...courseIds.map((id, index) =>
-          setCoursePathway(id, savedPathwayId, generateCertificate ? templateToAttach : '', index + 1)
+         setCoursePathway(id, savedPathwayId, generateCertificate ? templateToAttach : '', index + 1, pathName.trim())
         ),
         ...removed.map((id) => setCoursePathway(id, null)),
       ]);
