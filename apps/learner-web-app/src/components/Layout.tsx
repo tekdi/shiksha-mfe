@@ -34,6 +34,7 @@ const getClubStyleNavConfig = ({
   getLinkStyle,
   currentPage,
   setAnchorEl,
+  handleProfileMenuOpen,
 }: {
   router: any;
   t: any;
@@ -41,6 +42,7 @@ const getClubStyleNavConfig = ({
   getLinkStyle: (active: boolean) => React.CSSProperties;
   currentPage: string;
   setAnchorEl: (el: boolean) => void;
+  handleProfileMenuOpen: (event?: React.MouseEvent<HTMLElement>) => void;
 }): NewDrawerItemProp[] => {
   const navLinks: NewDrawerItemProp[] = [
     {
@@ -71,6 +73,7 @@ const NAV_CONFIG: Record<
     t: any;
     handleNavClick: (cb: () => void) => void;
     handleProfileClick: () => void;
+    handleProfileMenuOpen: (event?: React.MouseEvent<HTMLElement>) => void;
     handleLogoutModal: () => void;
     setAnchorEl: (el: boolean) => void;
     getLinkStyle: (active: boolean) => React.CSSProperties;
@@ -84,6 +87,7 @@ const NAV_CONFIG: Record<
     t,
     handleNavClick,
     handleProfileClick,
+    handleProfileMenuOpen,
     handleLogoutModal,
     setAnchorEl,
     getLinkStyle,
@@ -167,6 +171,7 @@ const NAV_CONFIG: Record<
     getLinkStyle,
     currentPage,
     setAnchorEl,
+    handleProfileMenuOpen,
   }) =>
     getClubStyleNavConfig({
       router,
@@ -175,6 +180,7 @@ const NAV_CONFIG: Record<
       getLinkStyle,
       currentPage,
       setAnchorEl,
+      handleProfileMenuOpen,
     }),
 
   Pragyanpath: ({
@@ -184,6 +190,7 @@ const NAV_CONFIG: Record<
     getLinkStyle,
     currentPage,
     setAnchorEl,
+    handleProfileMenuOpen,
   }) =>
     getClubStyleNavConfig({
       router,
@@ -192,6 +199,7 @@ const NAV_CONFIG: Record<
       getLinkStyle,
       currentPage,
       setAnchorEl,
+      handleProfileMenuOpen,
     }),
 };
 
@@ -288,6 +296,7 @@ const App: React.FC<LayoutProps> = ({ children, onlyHideElements, ...props }) =>
           t,
           handleNavClick,
           handleProfileClick,
+          handleProfileMenuOpen,
           handleLogoutModal,
           setAnchorEl,
           getLinkStyle,
@@ -317,6 +326,7 @@ const App: React.FC<LayoutProps> = ({ children, onlyHideElements, ...props }) =>
           t,
           handleNavClick,
           handleProfileClick,
+          handleProfileMenuOpen,
           handleLogoutModal,
           setAnchorEl,
           getLinkStyle,
