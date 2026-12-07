@@ -595,6 +595,33 @@ export const fetchSwadhaarUserCourseDetail = async (
   );
 };
 
+/** Path names already looked up (a learner's courses are listed again on every refresh) */
+const pathwayNameCache = new Map<string, string>();
+
+/**
+ * The name of a learning path (GET user/v1/pathway/:id), for courses saved before the admin stored the name on them
+ * (`params.pathwayName`). Best effort: the pathway service may not let this user read it, and then the courses
+ * keep the generic name.
+ */
+const fetchPathwayName = async (pathwayId: string): Promise<string | undefined> => {
+  if (pathwayNameCache.has(pathwayId)) return pathwayNameCache.get(pathwayId);
+  try {
+    const response = await axios.get(`${SWADHAAR_BASE_URL}/user/v1/pathway/${pathwayId}`, {
+      headers: { ...lmsHeaders(), 'X-Tenant-Id': SWADHAAR_TENANT_ID },
+      timeout: 8000,
+    });
+    const result = response?.data?.result;
+    const name = (result?.pathway ?? result)?.name;
+    if (typeof name === 'string' && name.trim()) {
+      pathwayNameCache.set(pathwayId, name.trim());
+      return name.trim();
+    }
+  } catch {
+    /* not allowed or unavailable: the generic name stays */
+  }
+  return undefined;
+};
+
 /**
  * Courses a learner is enrolled in, from the Swadhaar LMS (enrollments/users-courses), shaped like the
  * course nodes the Swadhaar home screens already render. Each course carries its modules (`children`)
@@ -615,6 +642,18 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
     courses = courses.filter((course) => courseLanguageOf(course) === wanted);
   }
 
+  // Courses saved before the path name was stored on them: ask the pathway service, once per path
+  const unnamedPathIds = Array.from(
+    new Set(courses.filter((c) => c.params?.pathwayId && !c.params?.pathwayName).map((c) => c.params.pathwayId as string))
+  );
+  const fetchedNames = new Map<string, string>();
+  await Promise.all(
+    unnamedPathIds.map(async (id) => {
+      const name = await fetchPathwayName(id);
+      if (name) fetchedNames.set(id, name);
+    })
+  );
+
   return Promise.all(
     courses.map(async (course) => {
       const hierarchy = await fetchCourseWithTracking(course.courseId, userId).catch((err) => {
@@ -629,6 +668,7 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
         language: courseLanguageOf(course),
         pathwayId: course.params?.pathwayId,
         pathwayStep: course.params?.pathwayStep,
+        pathwayName: course.params?.pathwayName || fetchedNames.get(course.params?.pathwayId),
         children: hierarchy.children,
         trackingStatus: hierarchy.trackingStatus,
       };
@@ -651,6 +691,9 @@ export interface SwadhaarLevel {
   isUnlocked: boolean;
   /** Module nodes for SwadhaarLevelAccordion */
   rawChildren: any[];
+  /** The learning path the course is in (none for a course assigned on its own) */
+  pathwayId?: string;
+  pathwayName?: string;
 }
 
 /**
@@ -690,8 +733,9 @@ export const buildSwadhaarLevels = (
   return courses.map((course: any, idx: number) => {
     const modules = course.children || [];
     const percent = percentOf(course);
-    // The unlock chain runs inside a learning path: the first course of the next path starts open
-    const startsPath = idx === 0 || courses[idx - 1]?.pathwayId !== course.pathwayId;
+    // The unlock chain runs inside a learning path: the first course of the next path starts open, and a course
+    // assigned on its own (no path) has no sequence, so it is always open
+    const startsPath = !course.pathwayId || idx === 0 || courses[idx - 1]?.pathwayId !== course.pathwayId;
     const isUnlocked = startsPath || Math.round(previousPercent) >= SWADHAAR_DONE_PERCENT;
     previousPercent = percent;
     return {
@@ -705,6 +749,8 @@ export const buildSwadhaarLevels = (
       completionPercentage: isUnlocked ? Math.round(percent) : 0,
       isUnlocked,
       rawChildren: modules,
+      pathwayId: course.pathwayId,
+      pathwayName: course.pathwayName,
     };
   });
 };
@@ -870,92 +916,6 @@ export const fetchSwadhaarAttempt = async (attemptId: string): Promise<any> => {
  */
 export const fetchSwadhaarLevelCourses = async (languageOverride?: string): Promise<any[]> => {
   return fetchSwadhaarEnrolledCourses(undefined, languageOverride);
-};
-
-export const fetchSwadhaarLevelCoursesFromSearch = async (languageOverride?: string): Promise<any[]> => {
-  const apiUrl = API_ENDPOINTS.compositeSearch;
-
-  let language = languageOverride;
-  if (!language && typeof window !== 'undefined') {
-    language = localStorage.getItem('swadhaarLanguage') || localStorage.getItem('contentLanguage') || undefined;
-  }
-
-  if (language) {
-    const norm = String(language).trim().toLowerCase();
-    if (['marathi', 'mr'].includes(norm)) language = 'Marathi';
-    else if (['hindi', 'hi'].includes(norm)) language = 'Hindi';
-    else if (['english', 'en'].includes(norm)) language = 'English';
-  }
-
-  const filters: Record<string, any> = {
-    status: ["Live", "live"],
-    primaryCategory: ["Course"],
-    channel: "swadhaar-channel",
-  };
-
-  // For non-English languages, filter directly at Search API level.
-  // For English, do not pass filters.contentLanguage so legacy courses (without contentLanguage) are fetched too.
-  if (language && language !== 'English') {
-    filters.contentLanguage = [language];
-  }
-
-  const body = {
-    request: {
-      filters,
-      query: "",
-      limit: 20,
-      offset: 0,
-    },
-  };
-
-  try {
-    const response = await post(apiUrl, body);
-    let content = response?.data?.result?.content || [];
-
-    // Filter courses based on selected language rules (English includes missing contentLanguage courses)
-    content = filterCoursesByLanguage(content, language);
-
-    // Preserve backend/API order as primary sort strategy.
-    // Each item gets its original API position as a fallback index.
-    const contentWithApiOrder = content.map((item: any, apiIdx: number) => ({
-      ...item,
-      _apiOrder: apiIdx,
-    }));
-    const sortedContent = [...content].sort((a: any, b: any) => {
-      // 1st priority: explicit sequence fields from API
-      const seqA = a.se_Sequence ?? a.index;
-      const seqB = b.se_Sequence ?? b.index;
-      if (seqA != null && seqB != null) return seqA - seqB;
-      if (seqA != null) return -1;
-      if (seqB != null) return 1;
-      
-      // 2nd priority: createdOn ascending (older first, newer below)
-      const dateA = new Date(a.createdOn || 0).getTime();
-      const dateB = new Date(b.createdOn || 0).getTime();
-      return dateA - dateB;
-    });
-
-    // Fetch hierarchy for each course to get children/modules
-    const levelPromises = sortedContent.map(async (course: any) => {
-      try {
-        const hierarchy = await getCourseHierarchy(course.identifier);
-        return {
-          ...course,
-          children: hierarchy?.children || [],
-        };
-      } catch (err) {
-        console.warn(`Failed to fetch hierarchy for ${course.identifier}`, err);
-        return { ...course, children: [] };
-      }
-    });
-
-    const results = await Promise.all(levelPromises);
-    const finalResults = results.filter(Boolean);
-    return finalResults;
-  } catch (error) {
-    console.error("Error fetching Swadhaar level courses:", error);
-    throw error;
-  }
 };
 
 export const getCourseHierarchy = async (courseId: string): Promise<any> => {
