@@ -24,7 +24,7 @@ export interface DashboardLearner {
   [key: string]: any;
 }
 
-/** One line of the reviewer's dashboard: a learning path, or a course assigned on its own (shown by its name) */
+/** One line of the reviewer's dashboard: a learning path */
 export interface DashboardEntry {
   id: string;
   name: string;
@@ -77,13 +77,15 @@ export const learnerCompleted = (learner: DashboardLearner): boolean =>
   learner.courses.every((c) => (c.completionPercentage ?? 0) >= SWADHAAR_DONE_PERCENT);
 
 /**
- * The reviewer's dashboard entries: one per learning path the team's learners are in, and one per course assigned
- * on its own (listed by the course name). The paths come first, in the order they first appear, then the courses.
+ * The reviewer's dashboard entries: one per learning path the team's learners are in, in the order they first
+ * appear. Courses assigned to a learner on their own (no path) are not listed here: they show in that learner's
+ * own My Learning tab ("Individual Courses").
  */
 export const buildDashboardEntries = <T extends DashboardLearner>(learners: T[]): DashboardEntry[] => {
   const byKey = new Map<string, { entry: DashboardEntry; courses: Map<string, DashboardCourse> }>();
   learners.forEach((learner) =>
     (learner.courses || []).forEach((course) => {
+      if (!course.pathwayId) return;
       const key = entryKeyOf(course);
       let slot = byKey.get(key);
       if (!slot) {
@@ -120,8 +122,7 @@ export const buildDashboardEntries = <T extends DashboardLearner>(learners: T[])
       : 0;
     return entry;
   });
-  // Paths first, then single courses
-  return [...entries.filter((e) => e.kind === 'path'), ...entries.filter((e) => e.kind === 'course')];
+  return entries;
 };
 
 /** The learners of an entry, each judged by the entry's courses only */
