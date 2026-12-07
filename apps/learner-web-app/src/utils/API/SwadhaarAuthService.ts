@@ -112,7 +112,7 @@ const preLoginHeaders = async (tenantId?: string): Promise<Record<string, string
 
 /** POST /user/v1/send-otp. The Swadhaar middleware only accepts reason "signup" (it rejects "login").  The OTP hash comes back under result.hash (or result.data.hash). */
 export const sendSwadhaarOtp = async (mobile: string, reason = 'signup', tenantId?: string): Promise<any> => {
-  const response = await axios.post(`${SWADHAAR_BASE_URL}/user/v1/send-otp`, { mobile, reason }, { headers: await preLoginHeaders(tenantId) });
+  const response = await axios.post(`${SWADHAAR_BASE_URL}/user/v1/send-otp`, { mobile, whatsapp: mobile, reason }, { headers: await preLoginHeaders(tenantId) });
   return response?.data;
 };
 
