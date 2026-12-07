@@ -58,6 +58,11 @@ const TrainerAccordion: React.FC<TrainerAccordionProps> = ({ trainer }) => {
             <Typography sx={{ fontWeight: 700, color: '#1A1A1A', fontSize: '12px',fontFamily:'Inter' }}>
               {trainer.name}
             </Typography>
+            {trainer.designation && (
+              <Typography sx={{ color: '#6B7280', fontSize: '10px', fontFamily: 'Inter' }}>
+                {trainer.designation}
+              </Typography>
+            )}
             <Typography sx={{ color: '#999', fontSize: '11px',fontFamily:'Inter' }}>
               {t("CFL_DASHBOARD.CURRENT_LEVEL")} : {trainer.currentLevel}
             </Typography>

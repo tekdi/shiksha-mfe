@@ -856,6 +856,10 @@
     "DATE_MUST_BE_ON_OR_AFTER": "तिथि {{date}} या उसके बाद होनी चाहिए"
   },
   "CFL_DASHBOARD": {
+     "LEARNER_PROGRESS": "शिक्षार्थी प्रगति",
+    "LEARNER_LIST": "शिक्षार्थी सूची",
+    "LEARNERS": "शिक्षार्थी",
+    "LEARNERS_COMPLETED_NEW_CONTENT": "शिक्षार्थियों ने नई सामग्री पूरी की",
     "NAMASTE": "नमस्ते",
     "CFL_INCHARGES_COMPLETED_NEW_CONTENT": "जिला प्रभारियों ने नई सामग्री पूरी की",
     "TRAINERS": "प्रशिक्षक/सीएफएल प्रभारी",

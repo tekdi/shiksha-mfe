@@ -20,6 +20,10 @@ export interface CourseStats {
   completionPercentage?: number;
   /** Course order in the Swadhaar LMS */
   ordering?: number;
+  /** The learning path the course is in and its step there; none for a course assigned on its own */
+  pathwayId?: string;
+  pathwayName?: string;
+  pathwayStep?: number;
   /** Completed modules */
   completionCount: number;
   totalCount: number;

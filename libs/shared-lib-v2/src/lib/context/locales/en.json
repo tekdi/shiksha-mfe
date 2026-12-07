@@ -834,6 +834,10 @@
     "DATE_MUST_BE_ON_OR_AFTER": "Date must be on or after {{date}}"
   },
   "CFL_DASHBOARD": {
+    "LEARNER_PROGRESS": "Learner Progress",
+    "LEARNER_LIST": "Learner List",
+    "LEARNERS": "Learners",
+    "LEARNERS_COMPLETED_NEW_CONTENT": "Learners completed new content",
     "NAMASTE": "Namaste",
     "CFL_INCHARGES_COMPLETED_NEW_CONTENT": "District Incharges completed new content",
     "TRAINERS": "Trainer/CFL Incharges",
