@@ -387,6 +387,27 @@ const fetchPathwayName = async (pathwayId: string): Promise<string | undefined> 
   return undefined;
 };
 
+/** The groups a course was assigned to: the group it is linked to and every group enrolled in its path */
+export const cohortIdsOf = (params: any): string[] =>
+  Array.from(new Set([params?.cohortId, ...(Array.isArray(params?.enrolledCohortIds) ? params.enrolledCohortIds : [])].filter(Boolean)));
+
+/**
+ * Courses linked to a group (GET lms-service/v1/courses/search?cohortId=), for a group none of whose learners is
+ * enrolled yet. Best effort: the search may not be open to this user, and then nothing is returned.
+ */
+export const fetchCohortCourses = async (cohortId: string): Promise<any[]> => {
+  try {
+    const response = await axios.get(`${SWADHAAR_BASE_URL}/lms-service/v1/courses/search`, {
+      params: { cohortId, limit: 100, offset: 0, status: 'published' },
+      headers: lmsHeaders(),
+      timeout: 8000,
+    });
+    return response?.data?.result?.courses || [];
+  } catch {
+    return [];
+  }
+};
+
 /** Every course a user is enrolled in (GET lms-service/v1/enrollments/users-courses?userId=), in learning path order. */
 const fetchUserEnrollments = async (userId: string): Promise<any[]> => {
   const headers = lmsHeaders();
@@ -513,6 +534,8 @@ export interface SwadhaarUserCourseProgress {
   pathwayId?: string;
   pathwayName?: string;
   pathwayStep?: number;
+  /** The groups the course was assigned to (params.cohortId and params.enrolledCohortIds) */
+  cohortIds?: string[];
 }
 
 /**
@@ -558,6 +581,7 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
         pathwayId: course.params?.pathwayId,
         pathwayName: course.params?.pathwayName,
         pathwayStep: Number(course.params?.pathwayStep) || undefined,
+        cohortIds: cohortIdsOf(course.params),
       };
     })
   );

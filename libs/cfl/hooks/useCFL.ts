@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Trainer, CourseProgress } from '../types';
-import { getTrainerProgress, reviewerLearnerList, getMyReviewerScope } from '../services/cflService';
+import { getTrainerProgress, reviewerTeam, getMyReviewerScope, type ReviewedGroup } from '../services/cflService';
 import { REVIEWER_FLAG_KEY } from '@learner/utils/swadhaarReviewer';
 
 export const useCFLTrainers = (tenantId: string) => {
   const [trainers, setTrainers] = useState<Trainer[]>([]);
+  const [groups, setGroups] = useState<ReviewedGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,13 +17,15 @@ export const useCFLTrainers = (tenantId: string) => {
       // from a cohortId in browser storage, and when the scope cannot be loaded no other team is shown.
       const scope = await getMyReviewerScope();
       localStorage.setItem(REVIEWER_FLAG_KEY, String(scope.groups.length > 0));
-      const data = await reviewerLearnerList(scope);
+      const team = await reviewerTeam(scope);
 
-      setTrainers(data);
+      setTrainers(team.learners);
+      setGroups(team.groups);
       setError(null);
     } catch (err) {
       console.warn('Could not load the team (my-scope):', err);
       setTrainers([]);
+      setGroups([]);
       setError('Failed to fetch trainers');
     } finally {
       setLoading(false);
@@ -33,7 +36,7 @@ export const useCFLTrainers = (tenantId: string) => {
     fetchTrainers();
   }, [fetchTrainers]);
 
-  return { trainers, loading, error, refresh: fetchTrainers };
+  return { trainers, groups, loading, error, refresh: fetchTrainers };
 };
 
 export const useTrainerProgress = (trainerId: string, tenantId: string) => {
