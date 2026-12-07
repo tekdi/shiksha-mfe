@@ -5,6 +5,8 @@ import { Box, Typography, CircularProgress, Alert, Divider } from '@mui/material
 import CFLDesktopHeader from './CFLDesktopHeader';
 import CFLDesktopProfileBanner from './CFLDesktopProfileBanner';
 import CFLDesktopTrainerTable from './CFLDesktopTrainerTable';
+import CFLDashboardEntries from '../CFLDashboardEntries';
+import { buildDashboardEntries, learnersOfEntry, learnerCompleted } from '@learner/utils/swadhaarDashboardPaths';
 import { useRouter } from 'next/navigation';
 import SwadhaarDesktopAlertsPanel from '../../Swadhaar/Desktop/SwadhaarDesktopAlertsPanel';
 import SwadhaarDesktopEditProfileModal from '../../Swadhaar/Desktop/SwadhaarDesktopEditProfileModal';
@@ -81,6 +83,8 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
   const [selectedLanguage, setSelectedLanguage] = useState<string>('English');
   const [languageModalOpen, setLanguageModalOpen] = useState(false);
   const [expandedLevels, setExpandedLevels] = useState<Record<string, boolean>>({});
+  // The learning path (or course) opened from the list on the Dashboard; null while the list is shown
+  const [openEntryId, setOpenEntryId] = useState<string | null>(null);
 
   const userId = typeof window !== 'undefined' ? localStorage.getItem('userId') || '' : '';
 
@@ -182,14 +186,18 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
     setUnreadCount(getUnreadCount());
   };
 
-  // Fix 1: count trainers who completed ALL courses at >= 70% threshold
-  // (mirrors the learner view's 70% "done" threshold)
-  const completedCount = trainers.filter(t => {
-    if (!t.courses || t.courses.length === 0) return false;
-    return t.courses.every((c: any) => (c.completionPercentage ?? 0) >= 70);
-  }).length;
+  // The reviewer's dashboard lists the learning paths the team is in (a course assigned on its own is listed by
+  // its name); opening one shows its learners' progress table, judged by that path's courses only.
+  const entries = useMemo(() => buildDashboardEntries(trainers), [trainers]);
+  const openEntry = entries.find((e) => e.id === openEntryId) || null;
+  // Learners without any course have nothing to group by: they keep the plain table
+  const showEntryList = entries.length > 0 && !openEntry;
+  const tableLearners = openEntry ? learnersOfEntry(trainers, openEntry) : trainers;
 
-  const detailedTrainers = trainers.map(t => {
+  // Learners who completed ALL courses at the 70% threshold (mirrors the learner view's 70% "done" threshold)
+  const completedCount = tableLearners.filter(learnerCompleted).length;
+
+  const detailedTrainers = tableLearners.map(t => {
     const inProgressCourse = t.courses?.find((c: any) => c.status === 'in-progress');
     const lockedCourse = t.courses?.find((c: any) => c.status === 'locked');
     // Progress that could not be loaded: "—", not a level worked out from missing data
@@ -203,38 +211,42 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
     return { ...t, currentLevel: dynamicCurrentLevel };
   });
 
-  // Table columns: every course any trainer is enrolled in (Swadhaar LMS), in course order.
-  // Trainers can be in different learning paths, so the first trainer's courses are not enough.
+  // Table columns: the opened path's courses in the admin's order (every course any learner is enrolled in when
+  // there is no grouping)
   const courseColumns: any[] = [];
-  const seenCourseIds = new Set<string>();
-  trainers.forEach((tr) =>
-    (tr.courses || []).forEach((course: any) => {
-      if (!seenCourseIds.has(course.id)) {
-        seenCourseIds.add(course.id);
-        courseColumns.push(course);
-      }
-    })
-  );
-  courseColumns.sort((a, b) => (a.ordering ?? Number.MAX_SAFE_INTEGER) - (b.ordering ?? Number.MAX_SAFE_INTEGER));
+  if (openEntry) {
+    courseColumns.push(...openEntry.courses);
+  } else {
+    const seenCourseIds = new Set<string>();
+    trainers.forEach((tr) =>
+      (tr.courses || []).forEach((course: any) => {
+        if (!seenCourseIds.has(course.id)) {
+          seenCourseIds.add(course.id);
+          courseColumns.push(course);
+        }
+      })
+    );
+    courseColumns.sort((a, b) => (a.ordering ?? Number.MAX_SAFE_INTEGER) - (b.ordering ?? Number.MAX_SAFE_INTEGER));
+  }
 
   const dynamicCourses: any[] = courseColumns.map((course: any) => {
-    const completedTrainers = trainers.filter(t =>
+    const completedTrainers = tableLearners.filter(t =>
       (t as any).courses?.find((c: any) => c.id === course.id)?.status === 'completed'
     ).length;
 
-    const inProgressTrainers = trainers.filter(t =>
+    const inProgressTrainers = tableLearners.filter(t =>
       (t as any).courses?.find((c: any) => c.id === course.id)?.status === 'in-progress'
     ).length;
 
     let overallStatus = 'locked';
-    if (completedTrainers === trainers.length && trainers.length > 0) overallStatus = 'completed';
+    if (completedTrainers === tableLearners.length && tableLearners.length > 0) overallStatus = 'completed';
     else if (completedTrainers > 0 || inProgressTrainers > 0) overallStatus = 'in-progress';
 
     return {
       id: course.id,
       name: course.name,
       completedCount: completedTrainers,
-      totalCount: trainers.length,
+      totalCount: tableLearners.length,
       status: overallStatus,
     };
   });
@@ -346,17 +358,18 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
             <CFLDesktopProfileBanner
               userName={username.replace('!', '')}
               location={location}
-              totalTrainers={trainers.length}
+              totalTrainers={tableLearners.length}
               completedTrainers={completedCount}
               userRole={userRole}
               trainers={trainers}
+              contextLabel={openEntry?.name}
               profileImageUrl={profileImageUrl}
             />
 
             {/* Section 1: Trainer Progress Table */}
             <Box sx={{ mb: 3 }}>
               <Typography sx={{ fontWeight: 600, fontSize: '18px', color: '#1A1A1A' }}>
-                {(userRole === 'DI' || userRole === 'DISTRICT INCHARGE' || userRole === 'ARM') ? t("CFL_DASHBOARD.CFL_INCHARGE_PROGRESS") : t("CFL_DASHBOARD.TRAINER_PROGRESS")}
+                {t("CFL_DASHBOARD.LEARNER_PROGRESS")}
               </Typography>
 
               {loading ? (
@@ -366,7 +379,17 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
               ) : error ? (
                 <Alert severity="error">{error}</Alert>
               ) : (
-                <CFLDesktopTrainerTable trainers={detailedTrainers} dynamicCourses={dynamicCourses} userRole={userRole} />
+                <>
+                  <CFLDashboardEntries
+                    entries={entries}
+                    openEntry={openEntry}
+                    onOpen={setOpenEntryId}
+                    onBack={() => setOpenEntryId(null)}
+                  />
+                  {!showEntryList && (
+                    <CFLDesktopTrainerTable trainers={detailedTrainers} dynamicCourses={dynamicCourses} userRole={userRole} />
+                  )}
+                </>
               )}
             </Box>
 

@@ -137,7 +137,7 @@ export default function TrainerDetailPage() {
 
   return (
     <Box sx={{ pb: 10, bgcolor: '#F9FAFB', minHeight: '100vh' }}>
-      <CFLHeader title={isDI ? t('CFL_DASHBOARD.DISTRICT_INCHARGE') : t('CFL_DASHBOARD.TRAINER')} showBack />
+      <CFLHeader title={t('CFL_DASHBOARD.LEARNER_PROGRESS')} showBack />
 
       <Box sx={{ p: 2, maxWidth: isDesktop ? 900 : '100%', mx: 'auto' }}>
         <ProfileCard username={trainerName} location={cflName} avatarUrl={trainerAvatar} hideGreeting />

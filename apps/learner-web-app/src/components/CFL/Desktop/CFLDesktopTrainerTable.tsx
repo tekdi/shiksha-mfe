@@ -95,7 +95,7 @@ const CFLDesktopTrainerTable: React.FC<CFLDesktopTrainerTableProps> = ({ trainer
           <TableHead>
             <TableRow sx={{ bgcolor: '#fff' }}>
               <TableCell align="left" sx={{ fontSize: '12px', fontWeight: 700, color: '#1A1A1A', py: 2.5, pl: 4, border: '1px solid #E0E0E0', fontFamily: 'Open Sans', fontStyle: 'bold' }}>
-                {(userRole === 'ARM') ? t("CFL_DASHBOARD.CFL_INCHARGES_COLUMN") : t("CFL_DASHBOARD.TRAINERS_TABLE_HEADER")}
+                {t("CFL_DASHBOARD.LEARNERS")}
               </TableCell>
               <TableCell align="center" sx={{ fontSize: '12px', fontWeight: 700, color: '#1A1A1A', border: '1px solid #E0E0E0', fontFamily: 'Open Sans', fontStyle: 'bold' }}>
                 {t("CFL_DASHBOARD.CURRENT_LEVEL")}
@@ -125,9 +125,16 @@ const CFLDesktopTrainerTable: React.FC<CFLDesktopTrainerTableProps> = ({ trainer
                         border: `1px solid #ccc`,
                       }}
                     />
-                    <Typography sx={{ fontWeight: 400, fontSize: 12, color: '#1A1A1A', fontFamily: 'Open Sans' }}>
-                      {trainer.name}
-                    </Typography>
+                    <Box>
+                      <Typography sx={{ fontWeight: 400, fontSize: 12, color: '#1A1A1A', fontFamily: 'Open Sans' }}>
+                        {trainer.name}
+                      </Typography>
+                      {trainer.designation && (
+                        <Typography sx={{ fontWeight: 400, fontSize: 10, color: '#6B7280', fontFamily: 'Open Sans' }}>
+                          {trainer.designation}
+                        </Typography>
+                      )}
+                    </Box>
                   </Box>
                 </TableCell>
                 <TableCell align="center" sx={{ border: '1px solid #E0E0E0' }}>

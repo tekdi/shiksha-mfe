@@ -239,7 +239,7 @@ const CFLDesktopSendAlertDialog: React.FC<CFLDesktopSendAlertDialogProps> = ({ o
                   sx={{ borderRadius: '8px', bgcolor: '#F9FAFB', fontFamily: 'Open Sans', fontWeight: 400, fontSize: 14, color: '#1A1A1A' }}
                 >
                   <MenuItem value="Feedback" sx={{ fontFamily: 'Open Sans', fontWeight: 400, fontSize: 14, color: '#1A1A1A' }}>
-                    {groupReviewer ? t('CFL_DASHBOARD.SHARE_FEEDBACK_TO_LEARNER') : isDI ? 'Share feedback to District Incharge' : 'Share feedback to trainer'}
+                    {t('CFL_DASHBOARD.SHARE_FEEDBACK_TO_LEARNER')}
                   </MenuItem>
                   {!isDI && !groupReviewer && (
                     <MenuItem value="Raise to ARM" sx={{ fontFamily: 'Open Sans', fontWeight: 400, fontSize: 14, color: '#1A1A1A' }}>Raise to ARM</MenuItem>

@@ -19,10 +19,12 @@ interface CFLDesktopProfileBannerProps {
   onProfileClick?: () => void;
   userRole?: string;
   trainers?: any[];
+  /** The opened learning path (or course): its name is shown with the area information */
+  contextLabel?: string;
 }
 
 const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
-  userName, location, totalTrainers, completedTrainers, profileImageUrl, onProfileClick, userRole, trainers = [],
+  userName, location, totalTrainers, completedTrainers, profileImageUrl, onProfileClick, contextLabel,
 }) => {
   const { t } = useTranslation();
   // The organisation role's display name ("Trainer", "District In-charge"), never a group role (Reviewer)
@@ -71,56 +73,36 @@ const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
          {t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')}: {designation}
           {placeName ? ` - ${t(currentLocationLabelKey(designation))}: ${placeName}` : ''}
         </Typography>
+        {contextLabel && (
+          <Typography sx={{ fontFamily: 'Open Sans', fontSize: 13, fontWeight: 700, color: '#fff', mt: 0.75 }}>
+            {contextLabel}
+          </Typography>
+        )}
       </Box>
 
       {/* Stats Boxes */}
       <Box sx={{ display: 'flex', gap: 2 }}>
-        {(userRole === 'ARM') && (
-          <Box
-            sx={{
-              bgcolor: '#fff',
-              borderRadius: '12px',
-              p: 2,
-              minWidth: 100,
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              border: `1px solid ${PRIMARY}44`
-            }}
-          >
-            <Typography sx={{ color: '#1A1A1A', fontWeight: 700, fontSize: 20, lineHeight: 1 }}>
-              {trainers.filter(t => t.designation === 'CFL Incharge').length}
-            </Typography>
-            <Typography sx={{ color: '#6B7280', fontSize: 10, mt: 0.5, whiteSpace: 'nowrap' }}>
-              {t("CFL_DASHBOARD.CFL_INCHARGES")}
-            </Typography>
-          </Box>
-        )}
-
         {/* Total Trainers Box */}
-        {!(userRole === 'DI' || userRole === 'DISTRICT INCHARGE' || userRole === 'ARM') && (
-          <Box
-            sx={{
-              bgcolor: '#fff',
-              borderRadius: '12px',
-              p: 2,
-              minWidth: 100,
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              border: `1px solid ${PRIMARY}44`
-            }}
-          >
-            <Typography sx={{ color: '#1A1A1A', fontWeight: 700, fontSize: 20, lineHeight: 1, fontFamily: "Inter" }}>
-              {totalTrainers}
-            </Typography>
-            <Typography sx={{ color: '#999999', fontSize: 8, fontWeight: 400, mt: 0.5, whiteSpace: 'nowrap', fontFamily: "Inter" }}>
-              {t("CFL_DASHBOARD.TRAINERS")}
-            </Typography>
-          </Box>
-        )}
+        <Box
+          sx={{
+            bgcolor: '#fff',
+            borderRadius: '12px',
+            p: 2,
+            minWidth: 100,
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
+            border: `1px solid ${PRIMARY}44`
+          }}
+        >
+          <Typography sx={{ color: '#1A1A1A', fontWeight: 700, fontSize: 20, lineHeight: 1, fontFamily: "Inter" }}>
+            {totalTrainers}
+          </Typography>
+          <Typography sx={{ color: '#999999', fontSize: 8, fontWeight: 400, mt: 0.5, whiteSpace: 'nowrap', fontFamily: "Inter" }}>
+            {t("CFL_DASHBOARD.LEARNERS")}
+          </Typography>
+        </Box>
 
         {/* Completed Trainers Box */}
         <Box
@@ -140,7 +122,7 @@ const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
             {completedTrainers}/{totalTrainers}
           </Typography>
           <Typography sx={{ color: '#999999', fontSize: 8, fontWeight: 400, mt: 0.5, lineHeight: 1.2, fontFamily: "Inter" }}>
-            {(userRole === 'DI' || userRole === 'DISTRICT INCHARGE' || userRole === 'ARM') ? t("CFL_DASHBOARD.CFL_INCHARGES_COMPLETED_NEW_CONTENT") : t("CFL_DASHBOARD.TRAINERS_COMPLETED_NEW_CONTENT")}
+            {t("CFL_DASHBOARD.LEARNERS_COMPLETED_NEW_CONTENT")}
           </Typography>
         </Box>
       </Box>

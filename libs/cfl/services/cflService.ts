@@ -210,6 +210,9 @@ const buildTrainerCards = async (
       id: c.courseId,
       name: c.name,
       ordering: c.ordering,
+      pathwayId: c.pathwayId,
+      pathwayName: c.pathwayName,
+      pathwayStep: c.pathwayStep,
       status: c.status,
       // undefined = this course's tracking could not be loaded; shown as "—"
       completionPercentage: c.trackingLoaded ? c.progress : undefined,

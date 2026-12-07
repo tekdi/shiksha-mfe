@@ -358,6 +358,35 @@ export const sortByLearningPath = (courses: any[]): any[] => {
   });
 };
 
+/** Path names already looked up (a learner's courses are listed again on every refresh) */
+const pathwayNameCache = new Map<string, string | undefined>();
+
+/**
+ * The name of a learning path (GET user/v1/pathway/:id), for courses saved before the admin stored the name on them
+ * (`params.pathwayName`). Best effort: the pathway service may not let this user read it, and then the courses
+ * keep the generic name.
+ */
+const fetchPathwayName = async (pathwayId: string): Promise<string | undefined> => {
+  if (pathwayNameCache.has(pathwayId)) return pathwayNameCache.get(pathwayId);
+  try {
+    const response = await axios.get(`${SWADHAAR_BASE_URL}/user/v1/pathway/${pathwayId}`, {
+      headers: { ...lmsHeaders(), 'X-Tenant-Id': SWADHAAR_TENANT_ID },
+      timeout: 8000,
+    });
+    const result = response?.data?.result;
+    const name = (result?.pathway ?? result)?.name;
+    if (typeof name === 'string' && name.trim()) {
+      pathwayNameCache.set(pathwayId, name.trim());
+      return name.trim();
+    }
+  } catch {
+    /* not allowed or unavailable: the generic name stays */
+  }
+  // Remembered so a team of learners does not repeat a call that is refused
+  pathwayNameCache.set(pathwayId, undefined);
+  return undefined;
+};
+
 /** Every course a user is enrolled in (GET lms-service/v1/enrollments/users-courses?userId=), in learning path order. */
 const fetchUserEnrollments = async (userId: string): Promise<any[]> => {
   const headers = lmsHeaders();
@@ -377,7 +406,24 @@ const fetchUserEnrollments = async (userId: string): Promise<any[]> => {
     if (page.length === 0) break;
   } while (courses.length < total);
 
-  return sortByLearningPath(courses);
+  // Courses saved before the admin stored the path name on them: ask the pathway service, once per path
+  const unnamedPathIds = Array.from(
+    new Set(courses.filter((c) => c.params?.pathwayId && !c.params?.pathwayName).map((c) => c.params.pathwayId as string))
+  );
+  const fetchedNames = new Map<string, string>();
+  await Promise.all(
+    unnamedPathIds.map(async (id) => {
+      const name = await fetchPathwayName(id);
+      if (name) fetchedNames.set(id, name);
+    })
+  );
+  const named = courses.map((c) =>
+    c.params?.pathwayId && !c.params?.pathwayName && fetchedNames.has(c.params.pathwayId)
+      ? { ...c, params: { ...c.params, pathwayName: fetchedNames.get(c.params.pathwayId) } }
+      : c
+  );
+
+  return sortByLearningPath(named);
 };
 
 /** Language name of an LMS course (courses.language, else params.language); legacy courses without one are English. */
@@ -463,6 +509,10 @@ export interface SwadhaarUserCourseProgress {
   totalModules: number;
   /** False when the course's tracking could not be loaded; `progress` is then not a real figure */
   trackingLoaded: boolean;
+  /** The learning path the course is in, and its step there (none for a course assigned on its own) */
+  pathwayId?: string;
+  pathwayName?: string;
+  pathwayStep?: number;
 }
 
 /**
@@ -505,6 +555,9 @@ export const fetchSwadhaarUserCourseProgress = async (userId: string): Promise<S
         ).length,
         totalModules: modules.length,
         trackingLoaded,
+        pathwayId: course.params?.pathwayId,
+        pathwayName: course.params?.pathwayName,
+        pathwayStep: Number(course.params?.pathwayStep) || undefined,
       };
     })
   );
@@ -595,33 +648,6 @@ export const fetchSwadhaarUserCourseDetail = async (
   );
 };
 
-/** Path names already looked up (a learner's courses are listed again on every refresh) */
-const pathwayNameCache = new Map<string, string>();
-
-/**
- * The name of a learning path (GET user/v1/pathway/:id), for courses saved before the admin stored the name on them
- * (`params.pathwayName`). Best effort: the pathway service may not let this user read it, and then the courses
- * keep the generic name.
- */
-const fetchPathwayName = async (pathwayId: string): Promise<string | undefined> => {
-  if (pathwayNameCache.has(pathwayId)) return pathwayNameCache.get(pathwayId);
-  try {
-    const response = await axios.get(`${SWADHAAR_BASE_URL}/user/v1/pathway/${pathwayId}`, {
-      headers: { ...lmsHeaders(), 'X-Tenant-Id': SWADHAAR_TENANT_ID },
-      timeout: 8000,
-    });
-    const result = response?.data?.result;
-    const name = (result?.pathway ?? result)?.name;
-    if (typeof name === 'string' && name.trim()) {
-      pathwayNameCache.set(pathwayId, name.trim());
-      return name.trim();
-    }
-  } catch {
-    /* not allowed or unavailable: the generic name stays */
-  }
-  return undefined;
-};
-
 /**
  * Courses a learner is enrolled in, from the Swadhaar LMS (enrollments/users-courses), shaped like the
  * course nodes the Swadhaar home screens already render. Each course carries its modules (`children`)
@@ -642,18 +668,6 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
     courses = courses.filter((course) => courseLanguageOf(course) === wanted);
   }
 
-  // Courses saved before the path name was stored on them: ask the pathway service, once per path
-  const unnamedPathIds = Array.from(
-    new Set(courses.filter((c) => c.params?.pathwayId && !c.params?.pathwayName).map((c) => c.params.pathwayId as string))
-  );
-  const fetchedNames = new Map<string, string>();
-  await Promise.all(
-    unnamedPathIds.map(async (id) => {
-      const name = await fetchPathwayName(id);
-      if (name) fetchedNames.set(id, name);
-    })
-  );
-
   return Promise.all(
     courses.map(async (course) => {
       const hierarchy = await fetchCourseWithTracking(course.courseId, userId).catch((err) => {
@@ -668,7 +682,7 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
         language: courseLanguageOf(course),
         pathwayId: course.params?.pathwayId,
         pathwayStep: course.params?.pathwayStep,
-        pathwayName: course.params?.pathwayName || fetchedNames.get(course.params?.pathwayId),
+        pathwayName: course.params?.pathwayName,
         children: hierarchy.children,
         trackingStatus: hierarchy.trackingStatus,
       };

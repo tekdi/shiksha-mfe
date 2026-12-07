@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Box, Typography, Button, CircularProgress, Modal } from '@mui/material';
 import CFLHeader from '../../../../../../libs/cfl/components/CFLHeader';
 import ProfileCard from '../../../../../../libs/cfl/components/ProfileCard';
@@ -19,6 +19,8 @@ import { currentRoleDisplayName, ensureRoleDisplayName } from '@learner/utils/sw
 import { useTranslation } from '@shared-lib';
 import { canOpenTeamDashboard, MY_LEARNING_PATH } from '@learner/utils/swadhaarReviewer';
 import SwadhaarHomeTabs, { useSwadhaarHomeTabs } from '@learner/components/Swadhaar/SwadhaarHomeTabs';
+import CFLDashboardEntries from '@learner/components/CFL/CFLDashboardEntries';
+import { buildDashboardEntries, learnersOfEntry, learnerCompleted } from '@learner/utils/swadhaarDashboardPaths';
 
 const PRIMARY = '#E6873C';
 
@@ -42,6 +44,14 @@ export default function CFLHomePage() {
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
   const { trainers, loading, error } = useCFLTrainers(tenantId);
+
+  // The dashboard lists the learning paths the team is in (a course assigned on its own is listed by its name);
+  // opening one shows its learners, judged by that path's courses only
+  const [openEntryId, setOpenEntryId] = useState<string | null>(null);
+  const entries = useMemo(() => buildDashboardEntries(trainers), [trainers]);
+  const openEntry = entries.find((e) => e.id === openEntryId) || null;
+  const showEntryList = entries.length > 0 && !openEntry;
+  const shownLearners = openEntry ? learnersOfEntry(trainers, openEntry) : trainers;
 
   const refreshProfileData = useCallback(() => {
     setTenantId(localStorage.getItem('tenantId') || '');
@@ -106,10 +116,7 @@ export default function CFLHomePage() {
 
   // A trainer is "completed" when every assigned course reaches the 70% threshold
   // (mirrors the learner view's 70% done gate)
-  const completedCount = trainers.filter(t => {
-    if (!t.courses || t.courses.length === 0) return false;
-    return t.courses.every((c: any) => (c.completionPercentage ?? 0) >= 70);
-  }).length;
+  const completedCount = shownLearners.filter(learnerCompleted).length;
 
   if (isDesktop) {
     return (
@@ -155,10 +162,8 @@ export default function CFLHomePage() {
       <Box sx={{ p: 2 }}>
         <ProfileCard username={username} location={profileLine} avatarUrl={profileImageUrl || undefined} />
         <StatsCard
-          totalTrainers={loading ? 0 : trainers.length}
+          totalTrainers={loading ? 0 : shownLearners.length}
           completedTrainers={loading ? 0 : completedCount}
-          userRole={userRole}
-          trainers={trainers}
         />
 
         <Box sx={{ display: 'flex', gap: 1, mb: 3 }}>
@@ -178,7 +183,7 @@ export default function CFLHomePage() {
               '&:hover': { bgcolor: viewMode === 'trainer' ? '#d67a32' : 'rgba(230,135,60,0.05)' }
             }}
           >
-            {(userRole === 'DI' || userRole === 'DISTRICT INCHARGE' || userRole === 'ARM') ? t("CFL_DASHBOARD.CFL_INCHARGE_PROGRESS") : t("CFL_DASHBOARD.TRAINER_PROGRESS")}
+            {t("CFL_DASHBOARD.LEARNER_PROGRESS")}
           </Button>
           <Button
             fullWidth
@@ -201,8 +206,17 @@ export default function CFLHomePage() {
         </Box>
 
         <Typography sx={{ fontFamily: 'Open Sans', fontWeight: 600, fontSize: '18px', color: '#1A1A1A', p: 2 }}>
-          {viewMode === 'trainer' ? ((userRole === 'DI' || userRole === 'DISTRICT INCHARGE' || userRole === 'ARM') ? t("CFL_DASHBOARD.CFL_INCHARGE_LIST") : t("CFL_DASHBOARD.TRAINER_LIST")) : t("CFL_DASHBOARD.CONTENT_PROGRESS")}
+          {viewMode === 'trainer' ? t("CFL_DASHBOARD.LEARNER_LIST") : t("CFL_DASHBOARD.CONTENT_PROGRESS")}
         </Typography>
+
+        {!loading && !error && (
+          <CFLDashboardEntries
+            entries={entries}
+            openEntry={openEntry}
+            onOpen={setOpenEntryId}
+            onBack={() => setOpenEntryId(null)}
+          />
+        )}
 
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 5 }}>
@@ -212,12 +226,12 @@ export default function CFLHomePage() {
           <Typography color="error" align="center">{error}</Typography>
         ) : (
           <Box>
-            {viewMode === 'trainer' ? (
-              trainers.map((trainer) => (
+            {showEntryList ? null : viewMode === 'trainer' ? (
+              shownLearners.map((trainer) => (
                 <TrainerAccordion key={trainer.id} trainer={trainer} />
               ))
             ) : (
-              <ContentProgressView trainers={trainers} />
+              <ContentProgressView trainers={shownLearners} />
             )}
           </Box>
         )}
