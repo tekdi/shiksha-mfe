@@ -36,9 +36,6 @@ const CFLDashboardEntries: React.FC<CFLDashboardEntriesProps> = ({ entries, open
           <Typography sx={{ fontFamily: 'Open Sans', fontSize: 18, fontWeight: 700, color: '#1A1A1A' }}>
             {openEntry.name}
           </Typography>
-          <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 12, color: '#6B7280' }}>
-            {openEntry.groupName}
-          </Typography>
         </Box>
       </Box>
     );
@@ -67,9 +64,6 @@ const CFLDashboardEntries: React.FC<CFLDashboardEntriesProps> = ({ entries, open
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography sx={{ fontFamily: 'Open Sans', fontWeight: 700, fontSize: 16, color: '#1A1A1A' }}>
               {entry.name}
-            </Typography>
-            <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 12, color: '#6B7280', mt: 0.25 }}>
-              {entry.groupName}
             </Typography>
             <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 12, color: '#6B7280', mt: 0.25, mb: 1 }}>
               {entry.learnerCount} {t('CFL_DASHBOARD.LEARNERS')} · {entry.completedLearners}/{entry.learnerCount}{' '}
