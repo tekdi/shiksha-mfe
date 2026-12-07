@@ -54,6 +54,8 @@ interface SwadhaarDesktopHomeProps {
   onLanguageClick?: () => void;
   /** My Learning / Dashboard header tabs (from the page) */
   homeTabs?: SwadhaarHomeTabsState;
+  /** Learning path tabs (one per path, with its progress), shown above the course list */
+  pathNav?: React.ReactNode;
 }
 
 /* ─── Helper: find current lesson ──────────────────────── */
@@ -92,7 +94,7 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
   userName, designation, location, profileImageUrl,
   isLoading, error, onAlertClick, onReload,
   externalEditProfileOpen = false, onExternalEditProfileClose,
-  onBeforeNavigate, selectedLanguage, onLanguageClick, homeTabs,
+  onBeforeNavigate, selectedLanguage, onLanguageClick, homeTabs, pathNav,
 }) => {
   const router = useRouter();
   const { t } = useTranslation();
@@ -358,6 +360,9 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
                   {t('LEARNER_APP.HOME.LEARNING_PROGRESS')}
                 </Typography>
 
+                {/* One tab per learning path (named after it), its courses follow below */}
+                {pathNav}
+
                 {/* ── Congratulations banners for completed courses (>= 70%) ── */}
                 {levels.filter(l => l.completionPercentage >= 70 && l.totalModules > 0 && l.completedModules >= l.totalModules).map(level => (
                   <Box key={`congrats-${level.id}`} sx={{
@@ -418,7 +423,7 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
                     totalModules={level.totalModules}
                     completionPercentage={level.completionPercentage}
                     isUnlocked={level.isUnlocked}
-                    isExpanded={!!expandedLevels[level.id]}
+                    isExpanded={expandedLevels[level.id] ?? (level.isUnlocked && level.completionPercentage < 70)}
                     selectedLanguage={selectedLanguage}
                     onChangeLanguage={onLanguageClick}
                     onToggle={() => toggleLevel(level.id)}

@@ -1,7 +1,7 @@
 'use client';
 
 import { getProfilePhotoUrl, getDisplayLocation, currentLocationLabelKey } from '@learner/utils/swadhaarProfile';
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   Box, Typography, CircularProgress, Badge, Collapse, Button, useMediaQuery, useTheme, Modal, LinearProgress
 } from '@mui/material';
@@ -22,6 +22,8 @@ import SwadhaarBottomNav from '@learner/components/Swadhaar/SwadhaarBottomNav';
 import SimpleModal from '@learner/components/SimpleModal/SimpleModal';
 import AlertsCarousel from '@learner/components/AlertsCarousel/AlertsCarousel';
 import SwadhaarLevelAccordion from '@learner/components/Swadhaar/SwadhaarLevelAccordion';
+import SwadhaarLearningPaths from '@learner/components/Swadhaar/SwadhaarLearningPaths';
+import { groupLevelsByPath, resolveLearningView } from '@learner/utils/swadhaarLearningPaths';
 import ProfileAvatar from '@learner/components/Profile/ProfileAvatar';
 import LanguagePreferenceModal, { SupportedLanguage } from '@learner/components/LanguagePreferenceModal/LanguagePreferenceModal';
 import {
@@ -83,8 +85,10 @@ export default function SwadhaarHomePage() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [levels, setLevels] = useState<any[]>([]);
-  const [activeLevel, setActiveLevel] = useState<any | null>(null);
+  // Every course of the learner (sorted by learning path, then step); what is shown depends on the chosen tab and path
+  const [allLevels, setAllLevels] = useState<any[]>([]);
+  // The open tab: a learning path's id or 'individual' (the first path while none is picked)
+  const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
   const [statusData, setStatusData] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<AlertCard[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -255,7 +259,8 @@ export default function SwadhaarHomePage() {
         : 'English';
       const levelCourses = await fetchSwadhaarLevelCourses(savedLang);
       if (!levelCourses || levelCourses.length === 0) {
-        setError(t('LEARNER_APP.HOME.LOAD_ERROR'));
+        // A successful call with no courses means nothing is assigned yet; a failed call throws to the catch below
+        setError(t('LEARNER_APP.HOME.NO_COURSES'));
         setIsLoading(false);
         return;
       }
@@ -325,7 +330,11 @@ export default function SwadhaarHomePage() {
         // 1. It's the first course, OR
         // 2. The previous course is >= 70% complete, OR
         // 3. It already has progress > 0% (in-progress or completed)
-        const previousCompleted = idx === 0 || Math.round((filteredLevels[idx - 1] as any)?.calculatedCompletion || 0) >= 70;
+        // The unlock chain runs inside a learning path: the first course of a path starts open, and a course
+        // assigned on its own (no path) has no sequence, so it is always open.
+        const previous: any = filteredLevels[idx - 1];
+        const startsPath = !course.pathwayId || idx === 0 || previous?.pathwayId !== course.pathwayId;
+        const previousCompleted = startsPath || Math.round(previous?.calculatedCompletion || 0) >= 70;
         const isUnlocked = previousCompleted;
 
         const completedModulesCount = isUnlocked ? moduleDetails.filter((md: any) => md.isModuleComplete).length : 0;
@@ -339,20 +348,13 @@ export default function SwadhaarHomePage() {
           totalModules: children.length,
           completionPercentage: displayPerc,
           isUnlocked,
-          rawChildren: children
+          rawChildren: children,
+          pathwayId: course.pathwayId,
+          pathwayName: course.pathwayName,
         };
       });
 
-      const sortedLevels = levelDataList;
-
-      setLevels(sortedLevels);
-
-      // Prioritize in-progress courses (progress > 0 and < 70) over not-started ones
-      const active =
-        levelDataList.find((l) => l.isUnlocked && l.completionPercentage > 0 && l.completionPercentage < 70)
-        || levelDataList.find((l) => l.isUnlocked && l.completionPercentage < 70)
-        || levelDataList[0];
-      setActiveLevel(active);
+      setAllLevels(levelDataList);
 
       // ── Component 4: ID-based new content detection ──
       // const newContentItems = detectNewContent(
@@ -489,6 +491,26 @@ export default function SwadhaarHomePage() {
     }
   }, []);
 
+  // One entry per learning path, and the courses assigned on their own (tab "Individual Courses")
+  const grouped = useMemo(() => groupLevelsByPath(allLevels), [allLevels]);
+  const view = useMemo(() => resolveLearningView(grouped, selectedTabId), [grouped, selectedTabId]);
+  const levels = view.levels;
+  // Prioritize in-progress courses (progress > 0 and < 70) over not-started ones
+  const activeLevel =
+    levels.find((l) => l.isUnlocked && l.completionPercentage > 0 && l.completionPercentage < 70)
+    || levels.find((l) => l.isUnlocked && l.completionPercentage < 70)
+    || levels[0]
+    || null;
+  const learningNav = view.showTabs ? (
+    <SwadhaarLearningPaths
+      paths={grouped.paths}
+      hasIndividual={grouped.individual.length > 0}
+      activeTabId={view.activeTabId}
+      onTabChange={setSelectedTabId}
+      openPath={view.openPath}
+    />
+  ) : null;
+
   if (isLoading) {
     return <Box sx={{ display: 'flex', height: '100dvh', alignItems: 'center', justifyContent: 'center', bgcolor: '#F9FAFB' }}><CircularProgress sx={{ color: PRIMARY }} /></Box>;
   }
@@ -500,6 +522,7 @@ export default function SwadhaarHomePage() {
         <SwadhaarDesktopHome
           levels={levels}
           activeLevel={activeLevel}
+          pathNav={learningNav}
           statusData={statusData}
           alerts={alerts}
           unreadCount={unreadCount}
@@ -757,6 +780,8 @@ export default function SwadhaarHomePage() {
             </Box>
           </>
         )}
+
+        {learningNav}
 
         <Typography sx={{ fontWeight: 700, fontFamily: 'Open sans', fontSize: '21px', mb: 1.5, color: '#1A1A1A' }}>{t('LEARNER_APP.HOME.START_LEARNING')}</Typography>
 
