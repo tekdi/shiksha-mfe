@@ -5,6 +5,7 @@ import { Trainer, CourseProgress, AlertFeedback } from '../types';
 import axios from 'axios';
 import {
   fetchSwadhaarUserCourseProgress,
+  fetchCohortCourses,
   type SwadhaarUserCourseProgress,
 } from '@learner/utils/API/SwadhaarService';
 import {
@@ -91,7 +92,25 @@ const getLiveCohortIds = async (cohortIds: string[]): Promise<Set<string> | null
  * Task 76: the team of a Reviewer = the Learners of the groups they review (my-scope), as the same
  * cards the CFL dashboard shows (LMS course progress, profile photo). Nobody outside the scope.
  */
-export const reviewerLearnerList = async (knownScope?: ReviewerScope) => {
+/** A group the signed-in Reviewer reviews, with its learners and (when no learner is enrolled yet) its path courses */
+export interface ReviewedGroup {
+  cohortId: string;
+  name: string;
+  /** The group's Learners shown on the dashboard */
+  learnerIds: string[];
+  /** Path courses found for a group none of whose learners is enrolled in a path course of it */
+  extraCourses: any[];
+}
+
+export interface ReviewerTeam {
+  learners: Trainer[];
+  groups: ReviewedGroup[];
+}
+
+export const reviewerLearnerList = async (knownScope?: ReviewerScope) => (await reviewerTeam(knownScope)).learners;
+
+/** The Reviewer's team and the groups it comes from (each group keeps its own learners and paths) */
+export const reviewerTeam = async (knownScope?: ReviewerScope): Promise<ReviewerTeam> => {
   const fullScope = knownScope || (await getMyReviewerScope());
   // my-scope also lists groups further down the chain (depth 2+: groups reviewed by this Reviewer's own Learners).
   // The team is the Learners of the groups the Reviewer reviews directly, the lowest depth.
@@ -106,7 +125,7 @@ export const reviewerLearnerList = async (knownScope?: ReviewerScope) => {
     userIds: Array.from(new Set(directGroups.flatMap((g) => g.learnerUserIds || []))),
   };
   const groupIds = scope.groups.map((g) => g.cohortId);
-  if (groupIds.length === 0 || scope.userIds.length === 0) return [];
+  if (groupIds.length === 0 || scope.userIds.length === 0) return { learners: [], groups: [] };
 
   const token = localStorage.getItem('token') || '';
   const tenantId = resolveTenantId(localStorage.getItem('tenantId') || undefined);
@@ -141,7 +160,25 @@ export const reviewerLearnerList = async (knownScope?: ReviewerScope) => {
     return true;
   });
 
-  return buildTrainerCards(learners, token, tenantId, academicYearId);
+  const cards = await buildTrainerCards(learners, token, tenantId, academicYearId);
+  const shownIds = new Set(cards.map((c) => c.id));
+  const groups: ReviewedGroup[] = await Promise.all(
+    scope.groups.map(async (g) => {
+      const learnerIds = (g.learnerUserIds || []).filter((id) => shownIds.has(id) && id !== selfId);
+      // A learner enrolled in a path course of this group tells which path the group has. A group with none
+      // (no learner yet, or none enrolled) is looked up in the courses linked to it.
+      const hasPathCourse = cards.some(
+        (c) =>
+          learnerIds.includes(c.id) &&
+          c.courses.some((course) => course.pathwayId && (course.cohortIds || []).includes(g.cohortId))
+      );
+      const extraCourses = hasPathCourse
+        ? []
+        : (await fetchCohortCourses(g.cohortId)).filter((c: any) => c.params?.pathwayId);
+      return { cohortId: g.cohortId, name: g.name, learnerIds, extraCourses };
+    })
+  );
+  return { learners: cards, groups };
 };
 
 /** True when the signed-in Reviewer may see this member (in their my-scope); admins see everyone */
@@ -213,6 +250,7 @@ const buildTrainerCards = async (
       pathwayId: c.pathwayId,
       pathwayName: c.pathwayName,
       pathwayStep: c.pathwayStep,
+      cohortIds: c.cohortIds,
       status: c.status,
       // undefined = this course's tracking could not be loaded; shown as "—"
       completionPercentage: c.trackingLoaded ? c.progress : undefined,

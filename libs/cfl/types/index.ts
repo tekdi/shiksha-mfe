@@ -24,6 +24,8 @@ export interface CourseStats {
   pathwayId?: string;
   pathwayName?: string;
   pathwayStep?: number;
+  /** The groups the course was assigned to */
+  cohortIds?: string[];
   /** Completed modules */
   completionCount: number;
   totalCount: number;
