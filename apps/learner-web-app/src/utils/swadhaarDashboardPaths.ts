@@ -110,8 +110,8 @@ const courseFromLms = (c: any): DashboardCourse => ({
  * path) are not listed: they show in that learner's own My Learning tab.
  */
 export const buildDashboardEntries = <T extends DashboardLearner>(
-  learners: T[],
-  groups: DashboardGroup[]
+  learners: T[] = [],
+  groups: DashboardGroup[] = []
 ): DashboardEntry[] => {
   const byId = new Map(learners.map((l) => [l.id, l] as const));
   const entries: DashboardEntry[] = [];
