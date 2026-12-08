@@ -578,7 +578,10 @@ const CreateUserModal: React.FC<CreateUserModalProps> = ({
   }, [districts, formData.district]);
 
   const roleOptions = React.useMemo(() => {
-    const options = tenantRoles.map((r) => ({ value: r.id, label: r.label }));
+      // A role deactivated in Role Management is not offered for a user, except the one this user holds now
+    const options = tenantRoles
+      .filter((r) => r.isActive || r.id === formData.role || r.name.toLowerCase() === (formData.role || '').toLowerCase())
+      .map((r) => ({ value: r.id, label: r.label }));
     const currentName = (formData.role && formData.role !== '-' ? formData.role : '').trim();
     // Edit mode, before the role ids have loaded: keep the user's current role name visible
     if (currentName && !options.some((o) => o.value === currentName)) {

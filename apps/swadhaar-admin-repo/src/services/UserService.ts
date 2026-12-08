@@ -205,6 +205,8 @@ export interface TenantRole {
   /** What the admin sees: displayName from the API, the title when it has none */
   label: string;
   roleType: RoleType;
+   /** false = deactivated in Role Management: not offered for new users, still shown for users who hold it */
+  isActive: boolean;
 }
 
 /** Option shape of the filter components: value = role title (what the list APIs filter on), label = display name */
@@ -237,6 +239,8 @@ export const getTenantRoles = async (roleTypes?: RoleType[]): Promise<TenantRole
         code: role.code || '',
         label: role.displayName || role.title,
         roleType: (role.roleType || 'organisation') as RoleType,
+         // Older servers don't send the flag: every role counts as active
+        isActive: role.isActive !== false,
       }));
   } catch (error) {
     console.error('Error in getTenantRoles:', error);

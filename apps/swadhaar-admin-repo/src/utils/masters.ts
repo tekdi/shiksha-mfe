@@ -12,9 +12,13 @@ export const ORG_NAME_MAX = 150;
 export const BRANCH_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/;
 export const BRANCH_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 .'()-]*$/;
 export const BRANCH_NAME_MAX = 100;
-
+export const ROLE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 &.,'()/-]*$/;
+export const ROLE_NAME_MAX = 100;
 export interface OrganisationForm {
   code: string;
+  name: string;
+}
+export interface RoleForm {
   name: string;
 }
 
@@ -61,7 +65,10 @@ export const validateOrganisationForm = (
     code: isEdit ? undefined : checkCode(form.code, ORG_CODE_PATTERN, 'ORG_CODE_INVALID'),
     name: checkName(form.name, ORG_NAME_PATTERN, ORG_NAME_MAX, 'ORG_NAME_INVALID'),
   });
-
+export const validateRoleForm = (form: RoleForm): FormErrors<RoleForm> =>
+  compact({
+    name: checkName(form.name, ROLE_NAME_PATTERN, ROLE_NAME_MAX, 'ROLE_NAME_INVALID'),
+  });
 export const validateBranchForm = (
   form: BranchForm,
   { isEdit = false }: { isEdit?: boolean } = {}

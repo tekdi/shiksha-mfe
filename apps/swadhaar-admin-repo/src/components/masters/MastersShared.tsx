@@ -191,7 +191,7 @@ export const MasterRowActions: React.FC<MasterRowActionsProps> = ({ isActive, on
 export interface StatusChangeDialogProps {
   open: boolean;
   /** i18n group: ADMINISTRATION.ORG or ADMINISTRATION.BRANCH */
-  group: 'ORG' | 'BRANCH';
+  group: 'ORG' | 'BRANCH'| 'ROLE';
   /** true when the record is active now, so the dialog deactivates it */
   deactivate: boolean;
   name: string;

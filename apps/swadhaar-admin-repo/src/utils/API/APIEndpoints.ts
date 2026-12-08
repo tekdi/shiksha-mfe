@@ -87,6 +87,10 @@ export const API_ENDPOINTS = {
   organisationCreate: `${baseurl}/user/v1/masters/organisation/create`,
   organisationUpdate: (organisationId: string) =>
     `${baseurl}/user/v1/masters/organisation/update/${encodeURIComponent(organisationId)}`,
+   // Role Management (user service src/masters/role.*; Admin role only). Roles are deactivated, never deleted
+  roleMasterList: `${baseurl}/user/v1/masters/role/list`,
+  roleMasterCreate: `${baseurl}/user/v1/masters/role/create`,
+  roleMasterUpdate: (roleId: string) => `${baseurl}/user/v1/masters/role/update/${encodeURIComponent(roleId)}`,
   stateList: `${baseurl}/user/v1/masters/state/list`,
   districtList: `${baseurl}/user/v1/masters/district/list`,
   branchList: `${baseurl}/user/v1/masters/branch/list`,

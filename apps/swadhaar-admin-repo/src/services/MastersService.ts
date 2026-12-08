@@ -1,6 +1,6 @@
 import { patch, post } from './RestClient';
 import { API_ENDPOINTS } from '@/utils/API/APIEndpoints';
-import { BranchForm, cleanText, ListQuery, OrganisationForm, toListBody } from '@/utils/masters';
+import { BranchForm, cleanText, ListQuery, OrganisationForm, RoleForm, toListBody } from '@/utils/masters';
 
 /**
  * Org Management and Branch Management (user service /user/v1/masters, Admin role only).
@@ -17,6 +17,18 @@ export interface Organisation {
   code: string;
   name: string;
   isActive: boolean;
+  userCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+/** An organisation role (Role Management). The code is made from the name on create and never changes. */
+export interface Role {
+  roleId: string;
+  code: string;
+  name: string;
+  roleType: string;
+  isActive: boolean;
+  isSystemRole?: boolean;
   userCount?: number;
   createdAt?: string;
   updatedAt?: string;
@@ -72,6 +84,15 @@ export const updateOrganisation = async (
   changes: MasterChanges
 ): Promise<{ organisation: Organisation; usersUpdated: number }> =>
   result(await patch(API_ENDPOINTS.organisationUpdate(organisationId), cleanChanges(changes)));
+export const listRoles = async (query: ListQuery): Promise<MasterPage<Role>> =>
+  result(await post(API_ENDPOINTS.roleMasterList, toListBody(query)));
+
+/** A new role gets the Trainer role's permissions on the server. */
+export const createRole = async (form: RoleForm): Promise<Role> =>
+  result(await post(API_ENDPOINTS.roleMasterCreate, { name: cleanText(form.name) }));
+
+export const updateRole = async (roleId: string, changes: MasterChanges): Promise<{ role: Role; userCount: number }> =>
+  result(await patch(API_ENDPOINTS.roleMasterUpdate(roleId), cleanChanges(changes)));
 
 export const listStates = async (): Promise<LocationOption[]> =>
   result(await post(API_ENDPOINTS.stateList, {}));
