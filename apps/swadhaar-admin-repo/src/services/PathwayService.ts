@@ -243,7 +243,26 @@ export const setCoursePathway = async (
     throw error;
   }
 };
-
+/**
+ * The groups and users enrolled in a path, read from the saved params of the given courses (enrolledCohortIds and
+ * enrolledUserIds only; params.cohortId is the course's creation group, not an enrolment).
+ */
+export const getEnrolleesOfCourses = async (
+  courseIds: string[]
+): Promise<{ groupIds: string[]; userIds: string[] }> => {
+  const headers = getServiceHeaders();
+  const groupIds = new Set<string>();
+  const userIds = new Set<string>();
+  await Promise.all(
+    courseIds.map(async (courseId) => {
+      const current = await get(`${API_ENDPOINTS.lmsCourses}/${courseId}`, headers);
+      const params = current?.data?.result?.params || {};
+      (params.enrolledCohortIds || []).forEach((id: string) => id && groupIds.add(id));
+      (params.enrolledUserIds || []).forEach((id: string) => id && userIds.add(id));
+    })
+  );
+  return { groupIds: Array.from(groupIds), userIds: Array.from(userIds) };
+};
 /**
  * Records the groups enrolled in a path as `params.enrolledCohortIds` on each of the path's courses (the backend has no
  * group link on a pathway). PATCH replaces `params` as a whole, so each course is read first and the ids are merged.
