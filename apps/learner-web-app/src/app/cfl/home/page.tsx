@@ -43,14 +43,14 @@ export default function CFLHomePage() {
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
-  const { trainers, loading, error } = useCFLTrainers(tenantId);
+  const { trainers, groups, loading, error } = useCFLTrainers(tenantId);
 
   // The dashboard lists the learning paths the team is in (a course assigned on its own is listed by its name);
   // opening one shows its learners, judged by that path's courses only
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
-  const entries = useMemo(() => buildDashboardEntries(trainers), [trainers]);
-  const openEntry = entries.find((e) => e.id === openEntryId) || null;
-  const showEntryList = entries.length > 0 && !openEntry;
+  const entries = useMemo(() => buildDashboardEntries(trainers, groups), [trainers, groups]);
+  // The first tab is open until another is picked; without any learning path the plain list stays
+  const openEntry = entries.find((e) => e.id === openEntryId) || entries[0] || null;
   const shownLearners = openEntry ? learnersOfEntry(trainers, openEntry) : trainers;
 
   const refreshProfileData = useCallback(() => {
@@ -123,6 +123,7 @@ export default function CFLHomePage() {
       <>
         <CFLDesktopHome
           trainers={trainers}
+          groups={groups}
           loading={loading}
           error={error}
           username={username}
@@ -210,12 +211,7 @@ export default function CFLHomePage() {
         </Typography>
 
         {!loading && !error && (
-          <CFLDashboardEntries
-            entries={entries}
-            openEntry={openEntry}
-            onOpen={setOpenEntryId}
-            onBack={() => setOpenEntryId(null)}
-          />
+          <CFLDashboardEntries entries={entries} activeId={openEntry?.id ?? null} onChange={setOpenEntryId} />
         )}
 
         {loading ? (
@@ -226,7 +222,7 @@ export default function CFLHomePage() {
           <Typography color="error" align="center">{error}</Typography>
         ) : (
           <Box>
-            {showEntryList ? null : viewMode === 'trainer' ? (
+            {viewMode === 'trainer' ? (
               shownLearners.map((trainer) => (
                 <TrainerAccordion key={trainer.id} trainer={trainer} />
               ))

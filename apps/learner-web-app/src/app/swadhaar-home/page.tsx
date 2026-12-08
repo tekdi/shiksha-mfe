@@ -351,6 +351,7 @@ export default function SwadhaarHomePage() {
           rawChildren: children,
           pathwayId: course.pathwayId,
           pathwayName: course.pathwayName,
+          individuallyAssigned: course.individuallyAssigned,
         };
       });
 
@@ -578,9 +579,16 @@ export default function SwadhaarHomePage() {
       level.completionPercentage >= 70 && level.totalModules > 0 && level.completedModules >= level.totalModules;
     const isLocked = !level.isUnlocked;
     const perc = Math.round(level.completionPercentage);
+    // An individually assigned path: its name above its courses
+    const pathCaption = level.individuallyAssigned && level.pathwayId ? level.pathwayName || 'Learning path' : '';
     return (
+      <React.Fragment key={level.id}>
+      {pathCaption && (
+        <Typography sx={{ color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: 700, fontFamily: 'Inter, sans-serif', mb: 0.5 }}>
+          {pathCaption}
+        </Typography>
+      )}
       <Box
-        key={level.id}
         sx={{
           bgcolor: 'rgba(255, 255, 255, 0.06)',
           border: isLocked ? 'none' : (isCompleted ? 'none' : `1px solid ${PRIMARY}`),
@@ -649,6 +657,7 @@ export default function SwadhaarHomePage() {
           )}
         </Box>
       </Box>
+      </React.Fragment>
     );
   };
 

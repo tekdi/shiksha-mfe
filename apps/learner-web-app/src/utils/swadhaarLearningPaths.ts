@@ -6,6 +6,8 @@ export interface PathLevel {
   completionPercentage: number;
   pathwayId?: string;
   pathwayName?: string;
+  /** Assigned to the learner personally, not through a group they learn in */
+  individuallyAssigned?: boolean;
   [key: string]: any;
 }
 
@@ -38,7 +40,8 @@ export const groupLevelsByPath = <T extends PathLevel>(levels: T[]): GroupedLeve
   const byPath = new Map<string, LearningPathGroup<T>>();
   const individual: T[] = [];
   levels.forEach((level) => {
-    if (!level.pathwayId) {
+    // A course with no path, or one the admin assigned to this learner personally, is an individual course
+    if (!level.pathwayId || level.individuallyAssigned) {
       individual.push(level);
       return;
     }

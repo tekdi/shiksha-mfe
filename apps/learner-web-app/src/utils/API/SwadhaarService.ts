@@ -10,7 +10,7 @@ import {
   SWADHAAR_ORGANISATION_ID,
   SWADHAAR_TENANT_ID,
 } from "./SwadhaarAuthService";
-import { filterToMyLearnerGroupCourses } from "@learner/utils/swadhaarReviewer";
+import { filterToMyLearnerGroupCourses, getMyGroupRoles } from "@learner/utils/swadhaarReviewer";
 
 /**
  * Service for Swadhaar specific API calls and data processing.
@@ -685,7 +685,18 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
   let courses = await fetchUserEnrollments(userId);
   // The signed-in user's own courses (My Learning): only those of the groups they learn in, not those of
   // the groups they review. Another user's courses (forUserId, team screens) are shown as enrolled.
-  if (!forUserId) courses = await filterToMyLearnerGroupCourses(courses);
+  if (!forUserId) {
+    courses = await filterToMyLearnerGroupCourses(courses);
+    // A course the admin assigned to this user personally (not through a group they learn in) is "individual":
+    // My Learning lists it apart from the learning paths of their groups, under its path name
+    const roles = await getMyGroupRoles();
+    const learnerGroupIds = new Set((roles?.learner || []).map((g) => g.cohortId));
+    courses = courses.map((course) => {
+      const assignedUsers: string[] = Array.isArray(course.params?.enrolledUserIds) ? course.params.enrolledUserIds : [];
+      const inMyGroup = cohortIdsOf(course.params).some((id) => learnerGroupIds.has(id));
+      return { ...course, _individual: !course.params?.pathwayId || (assignedUsers.includes(userId) && !inMyGroup) };
+    });
+  }
   // Only the courses in the viewer's preferred language (English when none is saved)
   if (languageOverride) {
     const wanted = normalizeLanguageName(languageOverride);
@@ -707,6 +718,7 @@ export const fetchSwadhaarEnrolledCourses = async (forUserId?: string, languageO
         pathwayId: course.params?.pathwayId,
         pathwayStep: course.params?.pathwayStep,
         pathwayName: course.params?.pathwayName,
+        individuallyAssigned: !!course._individual,
         children: hierarchy.children,
         trackingStatus: hierarchy.trackingStatus,
       };
