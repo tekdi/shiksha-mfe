@@ -24,7 +24,13 @@ import {
   setCoursePathway,
   pathwayIdFromResponse,
   getPathwayEnrolled,
+  getEnrolleesOfCourses,
+  enrolLearnerInCourses,
+  addPathwayCohorts,
+  addPathwayUsers,
 } from '@/services/PathwayService';
+import { getCohortLearnerIds } from '@/services/CohortService';
+import { runWithConcurrency } from '@/utils/concurrency';
 import EnrolLearningPathModal from '@/components/common/EnrolLearningPathModal';
 import CourseLanguageTags from '@/components/content/CourseLanguageTags';
 import useUnsavedChangesGuard from '@/hooks/useUnsavedChangesGuard';
@@ -377,6 +383,14 @@ export default function LearningPathBuilderPage() {
         throw new Error('The learning path was created but its id was not returned, so the courses were not linked.');
       }
       const removed = linkedCourseIds.current.filter((id) => !courseIds.includes(id));
+       // Courses added to a path that already has groups or users: they are enrolled in the new courses too
+      // (the learner app lists only the courses a learner is enrolled in)
+      const addedCourseIds = courseIds.filter((id) => !linkedCourseIds.current.includes(id));
+      const keptCourseIds = linkedCourseIds.current.filter((id) => courseIds.includes(id));
+      const enrollees =
+        addedCourseIds.length > 0 && keptCourseIds.length > 0
+          ? await getEnrolleesOfCourses(keptCourseIds)
+          : { groupIds: [] as string[], userIds: [] as string[] };
          // Never save a course without a template: fall back to the shared default
       const templateToAttach = certificateTemplate || DEFAULT_CERTIFICATE_TEMPLATE_ID;
       await Promise.all([
@@ -386,6 +400,24 @@ export default function LearningPathBuilderPage() {
         ),
         ...removed.map((id) => setCoursePathway(id, null)),
       ]);
+        if (addedCourseIds.length > 0 && (enrollees.groupIds.length > 0 || enrollees.userIds.length > 0)) {
+        const groupLearners = await Promise.all(enrollees.groupIds.map((id) => getCohortLearnerIds(id)));
+        const learnerIds = Array.from(new Set([...groupLearners.flat(), ...enrollees.userIds]));
+        let failed = 0;
+        await runWithConcurrency(learnerIds, 5, (learnerId) =>
+          enrolLearnerInCourses(learnerId, addedCourseIds).then(
+            () => undefined,
+            () => {
+              failed += 1;
+            }
+          )
+        );
+        if (enrollees.groupIds.length > 0) await addPathwayCohorts(addedCourseIds, enrollees.groupIds);
+        if (enrollees.userIds.length > 0) await addPathwayUsers(addedCourseIds, enrollees.userIds);
+        if (failed > 0) {
+          throw new Error(`The path was saved, but ${failed} of ${learnerIds.length} learner(s) could not be enrolled in the new courses. Use Enrol to retry.`);
+        }
+      }
       linkedCourseIds.current = courseIds;
 
       // Attach the selected certificate template to the path's courses
