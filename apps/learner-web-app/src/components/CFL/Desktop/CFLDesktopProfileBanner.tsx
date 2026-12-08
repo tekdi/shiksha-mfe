@@ -73,11 +73,11 @@ const CFLDesktopProfileBanner: React.FC<CFLDesktopProfileBannerProps> = ({
          {t('LEARNER_APP.PROFILE.FIELD_DESIGNATION')}: {designation}
           {placeName ? ` - ${t(currentLocationLabelKey(designation))}: ${placeName}` : ''}
         </Typography>
-        {contextLabel && (
+        {/* {contextLabel && (
           <Typography sx={{ fontFamily: 'Open Sans', fontSize: 13, fontWeight: 700, color: '#fff', mt: 0.75 }}>
             {contextLabel}
           </Typography>
-        )}
+        )} */}
       </Box>
 
       {/* Stats Boxes */}
