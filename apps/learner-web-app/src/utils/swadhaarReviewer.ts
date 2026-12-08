@@ -165,8 +165,8 @@ export const isGroupReviewerOnly = (isReviewer: boolean = isReviewerSession()): 
 
 /**
  * My Learning shows the courses of the groups the user learns in, not those of the groups they review.
- * A course is tied to a group by the LMS course params.cohortId (set when a learning path is assigned to
- * a group). Courses of a group the user reviews (and does not learn in) are left out; courses without a
+ * A course is tied to a group by the LMS course params.cohortId and params.enrolledCohortIds (set when a
+ * learning path is assigned to a group). Courses of a group the user reviews (and does not learn in) are left out; courses without a
  * group, or of a group not known here, stay (the enrolment decides). Unchanged when the groups can't be read.
  */
 export const filterToMyLearnerGroupCourses = async <T extends { params?: any }>(courses: T[]): Promise<T[]> => {
@@ -177,7 +177,9 @@ export const filterToMyLearnerGroupCourses = async <T extends { params?: any }>(
   const learnerIds = new Set(roles.learner.map((g) => g.cohortId));
   const reviewerIds = new Set(roles.reviewer.map((g) => g.cohortId));
   return courses.filter((course) => {
-    const cohortId = course?.params?.cohortId;
-    return !cohortId || learnerIds.has(cohortId) || !reviewerIds.has(cohortId);
+    // The groups a course was assigned to: the group it is linked to and every group enrolled in its path
+    const ids: string[] = [course?.params?.cohortId, ...(Array.isArray(course?.params?.enrolledCohortIds) ? course.params.enrolledCohortIds : [])].filter(Boolean);
+    // Kept when it has no group, belongs to a group the user learns in, or to no group the user reviews
+    return ids.length === 0 || ids.some((id) => learnerIds.has(id)) || !ids.some((id) => reviewerIds.has(id));
   });
 };

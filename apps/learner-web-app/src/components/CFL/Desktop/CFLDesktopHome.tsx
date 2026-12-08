@@ -6,7 +6,7 @@ import CFLDesktopHeader from './CFLDesktopHeader';
 import CFLDesktopProfileBanner from './CFLDesktopProfileBanner';
 import CFLDesktopTrainerTable from './CFLDesktopTrainerTable';
 import CFLDashboardEntries from '../CFLDashboardEntries';
-import { buildDashboardEntries, learnersOfEntry, learnerCompleted } from '@learner/utils/swadhaarDashboardPaths';
+import { buildDashboardEntries, learnersOfEntry, learnerCompleted, type DashboardGroup } from '@learner/utils/swadhaarDashboardPaths';
 import { useRouter } from 'next/navigation';
 import SwadhaarDesktopAlertsPanel from '../../Swadhaar/Desktop/SwadhaarDesktopAlertsPanel';
 import SwadhaarDesktopEditProfileModal from '../../Swadhaar/Desktop/SwadhaarDesktopEditProfileModal';
@@ -45,6 +45,8 @@ interface Trainer {
 
 interface CFLDesktopHomeProps {
   trainers: Trainer[];
+  /** The groups the Reviewer reviews, each with its learners (for the learning path list) */
+  groups?: DashboardGroup[];
   loading: boolean;
   error: string | null;
   username: string;
@@ -57,7 +59,7 @@ interface CFLDesktopHomeProps {
   homeTabs?: SwadhaarHomeTabsState;
 }
 
-const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, error, username, location, userRole, onReload, externalEditProfileOpen = false, onExternalEditProfileClose, homeTabs }) => {
+const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, groups = [], loading, error, username, location, userRole, onReload, externalEditProfileOpen = false, onExternalEditProfileClose, homeTabs }) => {
   // The user's own courses have their own tab (My Learning) when they learn in a group; the Dashboard then shows
   // only the team. Without that tab (cfl / arm or a Reviewer not learning in any group) they stay here as before.
   const showOwnLearning = !homeTabs?.showLearning;
@@ -188,10 +190,9 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
 
   // The reviewer's dashboard lists the learning paths the team is in (a course assigned on its own is listed by
   // its name); opening one shows its learners' progress table, judged by that path's courses only.
-  const entries = useMemo(() => buildDashboardEntries(trainers), [trainers]);
-  const openEntry = entries.find((e) => e.id === openEntryId) || null;
-  // Learners without any course have nothing to group by: they keep the plain table
-  const showEntryList = entries.length > 0 && !openEntry;
+  const entries = useMemo(() => buildDashboardEntries(trainers, groups), [trainers, groups]);
+  // The first tab is open until another is picked; without any learning path the plain table stays
+  const openEntry = entries.find((e) => e.id === openEntryId) || entries[0] || null;
   const tableLearners = openEntry ? learnersOfEntry(trainers, openEntry) : trainers;
 
   // Learners who completed ALL courses at the 70% threshold (mirrors the learner view's 70% "done" threshold)
@@ -362,7 +363,7 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
               completedTrainers={completedCount}
               userRole={userRole}
               trainers={trainers}
-              contextLabel={openEntry?.name}
+              contextLabel={openEntry ? `${openEntry.name} · ${openEntry.groupName}` : undefined}
               profileImageUrl={profileImageUrl}
             />
 
@@ -380,15 +381,8 @@ const CFLDesktopHome: React.FC<CFLDesktopHomeProps> = ({ trainers, loading, erro
                 <Alert severity="error">{error}</Alert>
               ) : (
                 <>
-                  <CFLDashboardEntries
-                    entries={entries}
-                    openEntry={openEntry}
-                    onOpen={setOpenEntryId}
-                    onBack={() => setOpenEntryId(null)}
-                  />
-                  {!showEntryList && (
-                    <CFLDesktopTrainerTable trainers={detailedTrainers} dynamicCourses={dynamicCourses} userRole={userRole} />
-                  )}
+                  <CFLDashboardEntries entries={entries} activeId={openEntry?.id ?? null} onChange={setOpenEntryId} />
+                  <CFLDesktopTrainerTable trainers={detailedTrainers} dynamicCourses={dynamicCourses} userRole={userRole} />
                 </>
               )}
             </Box>

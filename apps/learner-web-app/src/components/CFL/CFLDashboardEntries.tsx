@@ -2,8 +2,6 @@
 
 import React from 'react';
 import { Box, Typography, LinearProgress } from '@mui/material';
-import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
-import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
 import { useTranslation } from '@shared-lib';
 import type { DashboardEntry } from '@learner/utils/swadhaarDashboardPaths';
 
@@ -11,76 +9,88 @@ const PRIMARY = '#E6873C';
 
 interface CFLDashboardEntriesProps {
   entries: DashboardEntry[];
-  /** The opened entry: its list is replaced by a back bar with its name */
-  openEntry: DashboardEntry | null;
-  onOpen: (entryId: string) => void;
-  onBack: () => void;
+  /** The open tab (an entry id) */
+  activeId: string | null;
+  onChange: (entryId: string) => void;
 }
 
 /**
- * The reviewer dashboard's first level, shared by mobile and desktop: one card per learning path the team is in
- * (a course assigned on its own is listed by the course name). Opening one shows its learner progress table;
- * the back bar above it returns to this list.
+ * The reviewer dashboard's tabs, shared by mobile and desktop: one tab per learning path of each group the
+ * Reviewer reviews, named after the path (with the group's name when the same path name is listed for several
+ * groups). The open tab's group and progress summary sit under the tabs; its learner table follows below
+ * (rendered by the page).
  */
-const CFLDashboardEntries: React.FC<CFLDashboardEntriesProps> = ({ entries, openEntry, onOpen, onBack }) => {
+const CFLDashboardEntries: React.FC<CFLDashboardEntriesProps> = ({ entries, activeId, onChange }) => {
   const { t } = useTranslation();
+  const active = entries.find((e) => e.id === activeId) || entries[0] || null;
+  if (!active) return null;
 
-  if (openEntry) {
-    return (
-      <Box onClick={onBack} sx={{ display: 'flex', alignItems: 'center', gap: 1, cursor: 'pointer', my: 1.5 }}>
-        <ArrowBackRoundedIcon sx={{ fontSize: 20, color: PRIMARY }} />
-        <Box>
-          <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 12, color: PRIMARY, fontWeight: 600 }}>
-            {t('LEARNER_APP.HOME.ALL_LEARNING_PATHS')}
-          </Typography>
-          <Typography sx={{ fontFamily: 'Open Sans', fontSize: 18, fontWeight: 700, color: '#1A1A1A' }}>
-            {openEntry.name}
-          </Typography>
-        </Box>
-      </Box>
-    );
-  }
+  // The same path name in several groups: the group tells the tabs apart
+  const nameCount = new Map<string, number>();
+  entries.forEach((e) => nameCount.set(e.name, (nameCount.get(e.name) || 0) + 1));
+  const labelOf = (e: DashboardEntry) => ((nameCount.get(e.name) || 0) > 1 ? `${e.name} · ${e.groupName}` : e.name);
 
   return (
-    <Box sx={{ mt: 1.5 }}>
-      {entries.map((entry) => (
-        <Box
-          key={entry.id}
-          role="button"
-          onClick={() => onOpen(entry.id)}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 2,
-            p: 2,
-            mb: 1.5,
-            bgcolor: '#FFFFFF',
-            border: '1px solid #E5E7EB',
-            borderRadius: '12px',
-            cursor: 'pointer',
-            '&:hover': { borderColor: PRIMARY },
-          }}
-        >
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography sx={{ fontFamily: 'Open Sans', fontWeight: 700, fontSize: 16, color: '#1A1A1A' }}>
-              {entry.name}
-            </Typography>
-            <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 12, color: '#6B7280', mt: 0.25, mb: 1 }}>
-              {entry.learnerCount} {t('CFL_DASHBOARD.LEARNERS')} · {entry.completedLearners}/{entry.learnerCount}{' '}
-              {t('CFL_DASHBOARD.LEARNERS_COMPLETED_NEW_CONTENT')}
-            </Typography>
-            <LinearProgress
-              variant="determinate"
-              value={entry.averageProgress}
-              sx={{ height: 6, borderRadius: 3, bgcolor: '#E5E7EB', '& .MuiLinearProgress-bar': { bgcolor: PRIMARY } }}
-            />
-          </Box>
-          <Typography sx={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: 14, color: PRIMARY }}>
-            {entry.averageProgress}%
+    <Box sx={{ mt: 1.5, mb: 2 }}>
+      <Box
+        role="tablist"
+        sx={{
+          display: 'flex',
+          gap: 0.5,
+          overflowX: 'auto',
+          borderBottom: '1px solid #E5E7EB',
+          mb: 2,
+          '&::-webkit-scrollbar': { display: 'none' },
+        }}
+      >
+        {entries.map((entry) => {
+          const selected = entry.id === active.id;
+          return (
+            <Box
+              key={entry.id}
+              role="tab"
+              aria-selected={selected}
+              title={labelOf(entry)}
+              onClick={() => onChange(entry.id)}
+              sx={{
+                flexShrink: 0,
+                maxWidth: 320,
+                px: 2,
+                py: 1.25,
+                cursor: 'pointer',
+                fontFamily: 'Inter, sans-serif',
+                fontSize: 14,
+                fontWeight: 700,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                color: selected ? PRIMARY : '#6B7280',
+                borderBottom: `3px solid ${selected ? PRIMARY : 'transparent'}`,
+                '&:hover': { color: PRIMARY },
+              }}
+            >
+              {labelOf(entry)}
+            </Box>
+          );
+        })}
+      </Box>
+
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography sx={{ fontFamily: 'Inter, sans-serif', fontSize: 13, color: '#6B7280', mb: 0.75 }}>
+            {active.groupName} · {active.learnerCount} {t('CFL_DASHBOARD.LEARNERS')} · {active.completedLearners}/
+            {active.learnerCount} {t('CFL_DASHBOARD.LEARNERS_COMPLETED_NEW_CONTENT')}
           </Typography>
-          <ChevronRightRoundedIcon sx={{ color: '#9CA3AF' }} />
+          <LinearProgress
+            variant="determinate"
+            value={active.averageProgress}
+            sx={{ height: 6, borderRadius: 3, bgcolor: '#E5E7EB', '& .MuiLinearProgress-bar': { bgcolor: PRIMARY } }}
+          />
         </Box>
-      ))}
+        <Typography sx={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: 14, color: PRIMARY }}>
+          {active.averageProgress}%
+        </Typography>
+      </Box>
     </Box>
   );
 };

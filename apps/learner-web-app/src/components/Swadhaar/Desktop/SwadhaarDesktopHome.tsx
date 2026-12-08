@@ -30,6 +30,10 @@ interface LevelData {
   completionPercentage: number;
   isUnlocked: boolean;
   rawChildren: any[];
+  pathwayId?: string;
+  pathwayName?: string;
+  /** Assigned to the learner personally: listed under its path's name */
+  individuallyAssigned?: boolean;
 }
 
 interface SwadhaarDesktopHomeProps {
@@ -413,9 +417,15 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
                   </Box>
                 ))}
 
-                {levels.map((level) => (
+                {levels.map((level, index) => (
+                  <React.Fragment key={level.id}>
+                  {/* An individually assigned path: its name above its courses */}
+                  {level.individuallyAssigned && level.pathwayId && levels[index - 1]?.pathwayId !== level.pathwayId && (
+                    <Typography sx={{ fontFamily: 'Open sans', fontWeight: 700, fontSize: 16, color: '#1A1A1A', mt: index > 0 ? 3 : 0, mb: 1.5 }}>
+                      {level.pathwayName || 'Learning path'}
+                    </Typography>
+                  )}
                   <SwadhaarDesktopLevelAccordion
-                    key={level.id}
                     levelId={level.id}
                     levelName={level.name}
                     levelDescription={level.description}
@@ -432,6 +442,7 @@ const SwadhaarDesktopHome: React.FC<SwadhaarDesktopHomeProps> = ({
                     onModuleClick={(mid) => handleModuleClick(level.id, mid)}
                     showDescriptions={true}
                   />
+                  </React.Fragment>
                 ))}
               </>
             )}
