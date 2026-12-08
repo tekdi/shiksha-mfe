@@ -10,7 +10,7 @@ import { profileComplitionCheck, getUserDetails, setLocalStorageFromCustomFields
 import { useTenant } from '@learner/context/TenantContext';
 import { useTranslation } from '@shared-lib';
 import { SwadhaarDesktopLogin } from '@learner/components/Swadhaar/Desktop';
-import { getMyGroupRoles, landingPath, storeGroupRoleFlags } from '@learner/utils/swadhaarReviewer';
+import { canUseLearnerApp, getMyGroupRoles, landingPath, storeGroupRoleFlags } from '@learner/utils/swadhaarReviewer';
 import { storeRoleDisplayName } from '@learner/utils/swadhaarRoles';
 
 const SWADHAAR_TENANT_ID = '35529b5d-526f-4da5-bc6e-64f740023d26';
@@ -148,7 +148,7 @@ console.log("USER data---",userData)
      // Roles with a view in the Swadhaar learner app: trainers get the learner
       // home, CFL and ARM get the CFL dashboard (see swadhaar-home redirect).
       // Matched on roleCode so renaming a role's label does not lock users out.
-      const ALLOWED_ROLE_CODES = ['trainer', 'cfl', 'arm'];
+    
       const roleCode = String(userData?.tenantData?.[0]?.roleCode || '').toLowerCase();
       // Group roles (Learner / Reviewer per group) decide the header tabs (My Learning / Dashboard).
       // A Reviewer in at least one group may sign in whatever their organisation role (Task 77).
@@ -156,7 +156,7 @@ console.log("USER data---",userData)
       const groupRoles = await getMyGroupRoles(token, userData?.tenantData?.[0]?.tenantId);
       const isReviewer = (groupRoles?.reviewer.length ?? 0) > 0;
       storeGroupRoleFlags(groupRoles);
-      if (roleCode && !ALLOWED_ROLE_CODES.includes(roleCode) && !isReviewer) {
+      if (!canUseLearnerApp(roleCode) && !isReviewer) {
         storeGroupRoleFlags(null);
         localStorage.removeItem('token');
         localStorage.removeItem('refreshToken');

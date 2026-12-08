@@ -21,6 +21,27 @@ export const LEARNER_FLAG_KEY = 'isLearner';
 export const DASHBOARD_ROLE_CODES = ['cfl', 'arm'];
 /** Organisation roles that have their own learning (the learner home) */
 export const LEARNING_ROLE_CODES = ['trainer'];
+/**
+ * Roles that have no place in the learner app: platform admin roles (they use the admin portal).
+ * Every other role may sign in, including the organisation roles the client adds in Role Management, which
+ * work like Trainer. Keep in step with the admin codes the middleware leaves out of its organisation alias
+ * (shiksha-middleware permissions.service.ts).
+ */
+export const ADMIN_ROLE_CODES = [
+  'admin',
+  'regional_admin',
+  'alp_program_admin',
+  'finance_admin',
+  'reporting_admin',
+  'elp_program_admin',
+  'outreach_admin',
+  'tech_admin',
+  'super_admin',
+];
+
+/** True when a user with this organisation role code may use the learner app (an empty code is left to the server) */
+export const canUseLearnerApp = (roleCode: string): boolean =>
+  !roleCode || !ADMIN_ROLE_CODES.includes(roleCode.trim().toLowerCase());
 
 export const MY_LEARNING_PATH = '/swadhaar-home';
 export const DASHBOARD_PATH = '/cfl/home';
