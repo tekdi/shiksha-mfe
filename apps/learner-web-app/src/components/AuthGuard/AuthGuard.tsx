@@ -29,6 +29,8 @@ const publicRoutes = [
   "/splash",
   "/language-selection",
   "/swadhaar-login",
+    // Support sign-in (admin portal "Sign in as user"): the one-time code in the link is the credential
+  "/support-signin",
   "/swadhaar-home",
   "/learn",
   "/alerts",
