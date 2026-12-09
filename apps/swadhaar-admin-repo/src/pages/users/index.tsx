@@ -24,7 +24,7 @@ import {
   roleLabelFor,
   RoleOption,
   TenantRole,
-  toRoleOptions,
+  toActiveRoleOptions,
   unblockUser,
 } from '@/services/UserService';
 import { apiErrorMessage } from '@/utils/concurrency';
@@ -287,7 +287,7 @@ export default function UsersPage() {
   // Dynamic status and role options extracted from API response
   const [availableStatuses, setAvailableStatuses] = useState<string[]>(['active', 'inactive']);
   const [tenantRoles, setTenantRoles] = useState<TenantRole[]>([]);
-  const availableRoles: RoleOption[] = useMemo(() => toRoleOptions(tenantRoles), [tenantRoles]);
+  const availableRoles: RoleOption[] = useMemo(() => toActiveRoleOptions(tenantRoles), [tenantRoles]);
 
   // Role filter options (Task 8b): the roles a user can hold, shown by display name; the value stays the
   // role title, which /user/v1/list filters on

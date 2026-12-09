@@ -350,6 +350,43 @@ export const getCohortLearningPaths = async (cohortId: string): Promise<Array<{ 
 };
 
 /**
+ * Paths and courses assigned to individual members of a group (params.enrolledUserIds), apart from those the whole
+ * group has. One entry per path (or per course that is in no path), with the members it was assigned to.
+ */
+export const getMemberIndividualEnrolments = async (
+  cohortId: string,
+  memberUserIds: string[]
+): Promise<Array<{ id: string; name: string; isPath: boolean; userIds: string[] }>> => {
+  if (memberUserIds.length === 0) return [];
+  const members = new Set(memberUserIds);
+  const { content } = await getCourseList({ limit: 100 });
+  // The path or course already shown on the group's own card is left out
+  const forGroup = (c: any) => c.params?.cohortId === cohortId || (c.params?.enrolledCohortIds || []).includes(cohortId);
+  const groups = new Map<string, { id: string; name: string; isPath: boolean; userIds: Set<string> }>();
+  content.forEach((c: any) => {
+    const assigned: string[] = (c.params?.enrolledUserIds || []).filter((id: string) => members.has(id));
+    if (assigned.length === 0 || forGroup(c)) return;
+    const pathId: string | undefined = c.params?.pathwayId;
+    const key = pathId || c.identifier;
+    const entry = groups.get(key) || {
+      id: key,
+      name: pathId ? c.params?.pathwayName || '' : c.title,
+      isPath: Boolean(pathId),
+      userIds: new Set<string>(),
+    };
+    assigned.forEach((id) => entry.userIds.add(id));
+    groups.set(key, entry);
+  });
+  const { pathways } = await getPathwayList({ limit: 100 }).catch(() => ({ pathways: [] as PathwayItem[] }));
+  return Array.from(groups.values()).map((g) => ({
+    id: g.id,
+    name: (g.isPath && (pathways.find((p) => p.id === g.id)?.name || g.name)) || g.name || 'Learning path',
+    isPath: g.isPath,
+    userIds: Array.from(g.userIds),
+  }));
+};
+
+/**
  * The learning path a course belongs to (through params.pathwayId): its name and the course's step in it.
  * The step is the course's place among the path's courses in their LMS order.
  */

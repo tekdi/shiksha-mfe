@@ -462,7 +462,7 @@ export default function BulkUploadUsersPage() {
                   <MenuItem value="">
                     <em>Default (Trainer)</em>
                   </MenuItem>
-                  {roles.map((r) => (
+                  {roles.filter((r) => r.isActive).map((r) => (
                     <MenuItem key={r.id} value={r.id}>
                       {r.label}
                     </MenuItem>

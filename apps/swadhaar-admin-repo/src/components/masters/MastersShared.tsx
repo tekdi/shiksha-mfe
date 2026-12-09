@@ -10,6 +10,7 @@ import { StatusFilter } from '@/utils/masters';
 
 /** Shared parts of the Org Management and Branch Management pages. */
 
+/** Inactive uses the same rose shade as the Users list status chip. */
 export const MasterStatusChip: React.FC<{ isActive: boolean }> = ({ isActive }) => {
   const { t } = useTranslation();
   return (
@@ -20,8 +21,8 @@ export const MasterStatusChip: React.FC<{ isActive: boolean }> = ({ isActive }) 
         height: 22,
         fontSize: '12px',
         fontWeight: 600,
-        backgroundColor: isActive ? '#E7F6EC' : '#F1F1F3',
-        color: isActive ? '#1B7F3B' : '#52525B',
+        backgroundColor: isActive ? '#E7F6EC' : 'rgba(159, 18, 57, 0.12)',
+        color: isActive ? '#1B7F3B' : '#9F1239',
       }}
     />
   );
