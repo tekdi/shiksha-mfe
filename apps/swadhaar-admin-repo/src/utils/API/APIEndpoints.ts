@@ -91,6 +91,12 @@ export const API_ENDPOINTS = {
   roleMasterList: `${baseurl}/user/v1/masters/role/list`,
   roleMasterCreate: `${baseurl}/user/v1/masters/role/create`,
   roleMasterUpdate: (roleId: string) => `${baseurl}/user/v1/masters/role/update/${encodeURIComponent(roleId)}`,
+   // Support sign-in ("login as user", user service src/support; Admin role only)
+  supportSessionStart: `${baseurl}/user/v1/support/sessions/start`,
+  supportSessionList: `${baseurl}/user/v1/support/sessions/list`,
+  supportSessionEnd: (sessionId: string) => `${baseurl}/user/v1/support/sessions/${encodeURIComponent(sessionId)}/end`,
+  supportSessionActions: (sessionId: string) =>
+    `${baseurl}/user/v1/support/sessions/${encodeURIComponent(sessionId)}/actions`,
   stateList: `${baseurl}/user/v1/masters/state/list`,
   districtList: `${baseurl}/user/v1/masters/district/list`,
   branchList: `${baseurl}/user/v1/masters/branch/list`,
