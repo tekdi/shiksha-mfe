@@ -7,7 +7,7 @@ import { FontSizeProvider } from "../context/FontSizeContext";
 import { UnderlineLinksProvider } from "../context/UnderlineLinksContext";
 import { telemetryFactory } from "../utils/telemtery";
 import AuthGuard from "../components/AuthGuard/AuthGuard";
-
+import SupportSessionBanner from "../components/Support/SupportSessionBanner";
 export default function ClientLayout({
   children,
 }: {
@@ -75,6 +75,7 @@ export default function ClientLayout({
 
   return (
     <AuthGuard>
+     <SupportSessionBanner />
       <FontSizeProvider>
         <UnderlineLinksProvider>{children}</UnderlineLinksProvider>
       </FontSizeProvider>
