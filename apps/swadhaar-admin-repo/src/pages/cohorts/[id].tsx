@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { displayLastName } from '@/utils/userName';
-import { getTenantRoles, roleLabelFor, TenantRole, toRoleOptions } from '@/services/UserService';
+import { getTenantRoles, roleLabelFor, TenantRole, toActiveRoleOptions } from '@/services/UserService';
 import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import { apiErrorMessage, runWithConcurrency } from '@/utils/concurrency';
 import { useRouter } from 'next/router';
@@ -15,7 +15,7 @@ import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import nextI18NextConfig from '../../../next-i18next.config.js';
 import CommonDialog from '@/components/common/CommonDialog';
 import EditCohortModal from '@/components/common/EditCohortModal';
-import { getCohortLearningPaths, removePathFromCohort } from '@/services/PathwayService';
+import { getCohortLearningPaths, getMemberIndividualEnrolments, removePathFromCohort } from '@/services/PathwayService';
 import AssignPathwayToGroupModal from '@/components/common/AssignPathwayToGroupModal';
 import LifecycleChip from '@/components/common/LifecycleChip';
 import {
@@ -204,13 +204,17 @@ export default function GroupDetailsPage() {
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [cohortContents, setCohortContents] = useState<any[]>([]);
+  // Paths and courses given to single members of the group, not to the whole group
+  const [individualEnrolments, setIndividualEnrolments] = useState<
+    Array<{ id: string; name: string; isPath: boolean; userIds: string[] }>
+  >([]);
 
   // Filter States
   const [roleFilter, setRoleFilter] = useState<string>('all');
   // Own-role filter options (Task 8b): the roles a user can hold, shown by display name, as on the Users page.
   // The value stays the role title, which the member list filters on.
   const [tenantRoles, setTenantRoles] = useState<TenantRole[]>([]);
-  const roleOptions = useMemo(() => toRoleOptions(tenantRoles), [tenantRoles]);
+  const roleOptions = useMemo(() => toActiveRoleOptions(tenantRoles), [tenantRoles]);
   // Group role names (Learner / Reviewer) from the role API
   const groupRoleLabels = useGroupRoleLabels();
   // Group role filter (Task 18): learner / reviewer in this group
@@ -343,6 +347,21 @@ export default function GroupDetailsPage() {
       console.log('No cohort content returned:', err);
     }
   }, [cohortId]);
+
+  // Individual enrolments of the members, read again when the member list changes
+  useEffect(() => {
+    if (!cohortId || members.length === 0) {
+      setIndividualEnrolments([]);
+      return;
+    }
+    let cancelled = false;
+    getMemberIndividualEnrolments(cohortId as string, members.map((m) => m.userId))
+      .then((rows) => !cancelled && setIndividualEnrolments(rows))
+      .catch(() => !cancelled && setIndividualEnrolments([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [cohortId, members]);
 
   useEffect(() => {
     if (cohortId) {
@@ -1332,6 +1351,34 @@ export default function GroupDetailsPage() {
                     </Box>
                   </Box>
                 ))}
+              </Box>
+            )}
+
+            {individualEnrolments.length > 0 && (
+              <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid #E5E7EB' }}>
+                <Typography sx={{ fontSize: '12px', fontWeight: 700, color: '#374151', mb: 1 }}>
+                  Assigned to individual members
+                </Typography>
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                  {individualEnrolments.map((item) => {
+                    const names = item.userIds.map((id) => members.find((m) => m.userId === id)?.fullName || id);
+                    return (
+                      <Box key={item.id}>
+                        <Typography sx={{ fontSize: '13px', fontWeight: 600, color: 'primary.main' }}>
+                          {item.name}
+                          {!item.isPath && (
+                            <Typography component="span" sx={{ fontSize: '11px', color: '#6B7280', ml: 0.75 }}>
+                              (course)
+                            </Typography>
+                          )}
+                        </Typography>
+                        <Typography sx={{ fontSize: '12px', color: '#6B7280' }}>
+                          {names.length} member{names.length === 1 ? '' : 's'}: {names.join(', ')}
+                        </Typography>
+                      </Box>
+                    );
+                  })}
+                </Box>
               </Box>
             )}
           </Card>

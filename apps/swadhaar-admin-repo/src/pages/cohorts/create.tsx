@@ -15,7 +15,7 @@ import SDBVHierarchyFilter, { SDBVFilterValues } from '@/components/common/SDBVH
 import CommonTextField from '@/components/common/CommonTextField';
 import CommonSelect from '@/components/common/CommonSelect';
 import { readUserLocation, resolveLocationLabels, UserLocation } from '@/utils/userLocation';
-import { getTenantRoles, listUsersPage, roleLabelFor, TenantRole, toRoleOptions } from '@/services/UserService';
+import { getTenantRoles, listUsersPage, roleLabelFor, TenantRole, toActiveRoleOptions } from '@/services/UserService';
 import { listOrganisations } from '@/services/MastersService';
 import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import {
@@ -303,7 +303,7 @@ export default function CreateCohortPage() {
   // Roles a member can hold as their own role (Task 8b): Admin + organisation roles, never a group role.
   // Titles are what the user list filters on; display names are what the admin sees.
   const [tenantRoles, setTenantRoles] = useState<TenantRole[]>([]);
-  const roleOptions = useMemo(() => toRoleOptions(tenantRoles), [tenantRoles]);
+  const roleOptions = useMemo(() => toActiveRoleOptions(tenantRoles), [tenantRoles]);
   // Group role names (Learner / Reviewer) from the role API
   const groupRoleLabels = useGroupRoleLabels();
 

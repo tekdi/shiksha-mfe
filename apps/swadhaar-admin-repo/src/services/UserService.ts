@@ -253,6 +253,13 @@ export const toRoleOptions = (roles: TenantRole[]): RoleOption[] =>
   roles.map((r) => ({ value: r.name, label: r.label }));
 
 /**
+ * Role choices for dropdowns and filters: a role switched off in Role Management is left out.
+ * Pass the full list to roleLabelFor to name a role a user still holds.
+ */
+export const toActiveRoleOptions = (roles: TenantRole[]): RoleOption[] =>
+  toRoleOptions(roles.filter((r) => r.isActive));
+
+/**
  * Display name for a role as a user record or member row carries it (title, code or id).
  * Falls back to the given text, so an unknown role still shows something.
  */
