@@ -24,6 +24,7 @@ import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import CreateUserModal from '@/components/common/CreateUserModal';
 import SendNotificationDialog from '@/components/common/SendNotificationDialog';
 import { sendInAppNotification } from '@/services/NotificationService';
+import SupportSignInDialog from '@/components/support/SupportSignInDialog';
 import { readUserLocation, resolveLocationLabels, UserLocation } from '@/utils/userLocation';
 import { AddToGroupDialog, AddAsReviewerDialog, UserGroup } from '@/components/common/UserGroupDialogs';
 import {
@@ -509,7 +510,11 @@ export default function UserDetailsPage() {
       setAddReviewOpen(false);
     }
   };
-
+// Support sign-in: an admin signs in as this user (read only, logged). Not offered for admin accounts or for yourself;
+  // the server checks the same rules and the support.access privilege.
+  const [supportOpen, setSupportOpen] = useState(false);
+  const canSupportSignIn =
+    Boolean(userId) && userId !== (typeof window !== 'undefined' ? localStorage.getItem('userId') : '') && !/admin/i.test(parsedUser.role || '');
   // Task 30: sends the welcome email again; needs an email address on the account
   const [resendingWelcome, setResendingWelcome] = useState(false);
   const userEmail = typeof userData?.email === 'string' && userData.email.includes('@') ? userData.email.trim() : '';
@@ -737,6 +742,25 @@ export default function UserDetailsPage() {
 
           {/* Action Buttons matching Image 2 */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+             {canSupportSignIn && (
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => setSupportOpen(true)}
+                sx={{
+                  textTransform: 'none',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 500,
+                  color: '#374151',
+                  borderColor: '#D1D5DB',
+                  backgroundColor: '#FFFFFF',
+                  '&:hover': { backgroundColor: '#F9FAFB', borderColor: '#9CA3AF' },
+                }}
+              >
+                {t('SUPPORT.SIGN_IN_AS')}
+              </Button>
+            )}
             <Button
               variant="outlined"
               size="small"
@@ -1387,6 +1411,15 @@ export default function UserDetailsPage() {
           initialData={toEditInitialData(userId, parsedUser)}
         />
       )}
+      <SupportSignInDialog
+        open={supportOpen}
+        userId={userId}
+        userName={parsedUser.fullName}
+        onClose={() => setSupportOpen(false)}
+        onStarted={() =>
+          setFeedback({ open: true, message: t('SUPPORT.MSG_STARTED', { name: parsedUser.fullName }), severity: 'success' })
+        }
+      />
       <SendNotificationDialog
         open={isNotifyOpen}
         userName={parsedUser.fullName}

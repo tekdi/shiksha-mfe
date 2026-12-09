@@ -298,7 +298,8 @@
     "ACCESS": "Access Control",
     "LATER": "Later",
     "PORTAL_NAME": "Swadhaar FinAccess",
-    "TENANT_LABEL": "Admin Operations Portal ({{tenant}})"
+    "TENANT_LABEL": "Admin Operations Portal ({{tenant}})",
+    "SUPPORT_SESSIONS": "Support Sessions"
   },
   "FACILITATORS": {
     "STATE": "State",
@@ -1775,7 +1776,7 @@
     "SUCCESS_GROUP": "Successfully enrolled 1 group in {{title}}",
     "SUCCESS_GROUPS": "Successfully enrolled {{count}} groups in {{title}}",
     "SUCCESS_USER": "Successfully enrolled 1 user in {{title}}",
-     "SUCCESS_USERS": "Successfully enrolled {{count}} users in {{title}}",
+    "SUCCESS_USERS": "Successfully enrolled {{count}} users in {{title}}",
     "REMOVE": "Remove",
     "REMOVE_GROUP_TITLE": "Remove {{name}} from this learning path?",
     "REMOVE_USER_TITLE": "Remove {{name}} from this learning path?",
@@ -1786,7 +1787,6 @@
     "KEPT_THROUGH_GROUP": "Removed {{name}} as an individual user. They keep the courses through a group that has this path.",
     "REMOVE_FAILED": "Could not remove it from the learning path.",
     "REMOVING": "Removing…"
-    
   },
   "LIFECYCLE": {
     "ACTIVE": "Active",
@@ -1875,27 +1875,27 @@
       "REACTIVATE_BODY": "It will be offered again when creating users."
     },
     "ROLE": {
-          "TITLE": "Role Management",
-          "SUBTITLE": "Add, rename, deactivate and reactivate organisation roles. A new role gets the same permissions as Trainer.",
-          "ADD": "Add Role",
-          "SEARCH_PLACEHOLDER": "Search by role name or code",
-          "NAME": "Role Name",
-          "NAME_HINT": "Shown in every role dropdown. The role code is made from it.",
-          "CODE": "Role Code",
-          "CODE_HINT": "Made from the name. It can't be changed.",
-          "CREATE_TITLE": "Add Role",
-          "EDIT_TITLE": "Edit Role",
-          "CREATE_CONFIRM": "Add Role",
-          "PERMISSIONS_NOTE": "The new role gets the same permissions as the Trainer role. Admin, Learner and Reviewer can't be changed here.",
-          "EMPTY": "No roles found.",
-          "CREATED": "{{name}} added.",
-          "UPDATED": "{{name}} saved.",
-          "DEACTIVATED": "{{name}} deactivated.",
-          "REACTIVATED": "{{name}} reactivated.",
-          "DEACTIVATE_TITLE": "Deactivate {{name}}?",
-          "DEACTIVATE_BODY": "It won't be offered when creating users. Its {{count}} users keep it and can still sign in.",
-          "REACTIVATE_TITLE": "Reactivate {{name}}?",
-          "REACTIVATE_BODY": "It will be offered again when creating users."
+      "TITLE": "Role Management",
+      "SUBTITLE": "Add, rename, deactivate and reactivate organisation roles. A new role gets the same permissions as Trainer.",
+      "ADD": "Add Role",
+      "SEARCH_PLACEHOLDER": "Search by role name or code",
+      "NAME": "Role Name",
+      "NAME_HINT": "Shown in every role dropdown. The role code is made from it.",
+      "CODE": "Role Code",
+      "CODE_HINT": "Made from the name. It can't be changed.",
+      "CREATE_TITLE": "Add Role",
+      "EDIT_TITLE": "Edit Role",
+      "CREATE_CONFIRM": "Add Role",
+      "PERMISSIONS_NOTE": "The new role gets the same permissions as the Trainer role. Admin, Learner and Reviewer can't be changed here.",
+      "EMPTY": "No roles found.",
+      "CREATED": "{{name}} added.",
+      "UPDATED": "{{name}} saved.",
+      "DEACTIVATED": "{{name}} deactivated.",
+      "REACTIVATED": "{{name}} reactivated.",
+      "DEACTIVATE_TITLE": "Deactivate {{name}}?",
+      "DEACTIVATE_BODY": "It won't be offered when creating users. Its {{count}} users keep it and can still sign in.",
+      "REACTIVATE_TITLE": "Reactivate {{name}}?",
+      "REACTIVATE_BODY": "It will be offered again when creating users."
     }
   },
   "FILTERS": {
@@ -2023,5 +2023,58 @@
     "NONE": "No sub-sections. Add one to split this section into 1.a, 1.b…",
     "MOVE_UP": "Move sub-section up",
     "MOVE_DOWN": "Move sub-section down"
+  },
+  "SUPPORT": {
+    "TITLE": "Support Sessions",
+    "SUBTITLE": "Every time an admin signed in as a user to help with a problem: who, for whom, why, and what was opened. Sessions are read only and end by themselves.",
+    "SIGN_IN_AS": "Sign in as user",
+    "EMPTY": "No support sessions yet.",
+    "VIEW_REQUESTS": "View requests",
+    "END_SESSION": "End session",
+    "END_TITLE": "End this support session?",
+    "END_BODY": "The session for {{name}} stops now and its access is closed.",
+    "REQUESTS_TITLE": "Requests in the session for {{name}}",
+    "NO_REQUESTS": "No requests were made in this session.",
+    "REFUSED": "Refused (read only)",
+    "ALLOWED": "Allowed",
+    "MSG_STARTED": "Support session for {{name}} opened in a new tab. It is read only and ends in 30 minutes.",
+    "MSG_ENDED": "Support session for {{name}} ended.",
+    "STATUS": {
+      "ALL": "All",
+      "OPEN": "Open",
+      "PENDING": "Not opened yet",
+      "ENDED": "Ended",
+      "EXPIRED": "Expired"
+    },
+    "COLUMNS": {
+      "ADMIN": "Admin",
+      "USER": "User",
+      "TICKET": "Ticket",
+      "REASON": "Reason",
+      "STARTED": "Started",
+      "UNTIL": "Ends / ended",
+      "REQUESTS": "Requests / refused",
+      "TIME": "Time",
+      "METHOD": "Method",
+      "PATH": "Request",
+      "RESULT": "Result"
+    },
+    "DIALOG": {
+      "TITLE": "Sign in as {{name}}",
+      "START": "Start support session",
+      "TICKET": "Ticket reference",
+      "REASON": "Reason",
+      "REASON_HINT": "Why does support need to see this account?",
+      "WARNING": "You will see the app exactly as this user does. Everything you do is logged with your name, the ticket and the reason.",
+      "RULES": "Read only. The session lasts 30 minutes and can be ended earlier. Nothing can be changed in the user's account."
+    },
+    "ERRORS": {
+      "REASON_SHORT": "Give a reason of at least {{min}} characters.",
+      "TICKET_REQUIRED": "Enter the ticket reference.",
+      "APP_URL_MISSING": "The learner app address is not set for this portal. Ask the team to set NEXT_PUBLIC_LEARNER_APP_URL.",
+      "START_FAILED": "The support session could not be started.",
+      "END_FAILED": "The session could not be ended.",
+      "LOAD_FAILED": "The support sessions could not be loaded."
+    }
   }
 }

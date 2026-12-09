@@ -26,6 +26,7 @@ import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import CorporateFareIcon from '@mui/icons-material/CorporateFare';
 import StorefrontIcon from '@mui/icons-material/Storefront';
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined';
+import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import ArrowRightIcon from '@mui/icons-material/ArrowRight';
 import Link from 'next/link';
@@ -251,7 +252,7 @@ const isLearningPath = (path: string) =>
   path.startsWith('/content') || path.startsWith('/course') || path.startsWith('/learning-paths');
 /** Administration: Org Management and Branch Management (the portal is admin-only). */
 const isAdministrationPath = (path: string) =>
- path.startsWith('/org-management') || path.startsWith('/branch-management') || path.startsWith('/role-management');
+path.startsWith('/org-management') || path.startsWith('/branch-management') || path.startsWith('/role-management') || path.startsWith('/support-sessions');
 
 const isPeoplePath = (path: string) =>
   path.startsWith('/user') ||
@@ -269,6 +270,7 @@ const getActiveStates = (path: string) => ({
     orgManagement: path.startsWith('/org-management'),
   branchManagement: path.startsWith('/branch-management'),
   roleManagement: path.startsWith('/role-management'),
+   supportSessions: path.startsWith('/support-sessions'),
 });
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -413,6 +415,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 label={t('SIDEBAR.ROLE_MANAGEMENT')}
                 icon={<BadgeOutlinedIcon fontSize="small" />}
                 active={active.roleManagement}
+                onClick={onSidebarClose}
+              />
+                <SubMenuLink
+                href="/support-sessions"
+                label={t('SIDEBAR.SUPPORT_SESSIONS')}
+                icon={<SupportAgentOutlinedIcon fontSize="small" />}
+                active={active.supportSessions}
                 onClick={onSidebarClose}
               />
             </List>
