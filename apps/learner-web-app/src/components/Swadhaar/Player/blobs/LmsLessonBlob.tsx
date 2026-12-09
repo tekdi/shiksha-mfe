@@ -28,6 +28,8 @@ export interface LmsLessonBlobProps {
   completed?: boolean;
   onProgress?: (percentage: number) => void;
   onComplete: () => void;
+  /** The lesson could not be loaded */
+  onUnavailable?: () => void;
 }
 
 /**
@@ -90,7 +92,7 @@ const NoticeCard: React.FC<{ message: string; actionLabel?: string; href?: strin
  * YouTube or file video, PDF document, text blocks (intro, hook, concept, analysis, objectives, summary, FAQ,
  * text), image, assessment (test, anywhere in the course) and links.
  */
-export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId, moduleId, attemptId, name, completed: completedByApp = false, onProgress, onComplete }) => {
+export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId, moduleId, attemptId, name, completed: completedByApp = false, onProgress, onComplete, onUnavailable }) => {
   const [lesson, setLesson] = useState<any>(null);
   const [attempt, setAttempt] = useState<any>(null);
   const [error, setError] = useState(false);
@@ -101,7 +103,11 @@ export const LmsLessonBlob: React.FC<LmsLessonBlobProps> = ({ lessonId, courseId
     setError(false);
     fetchSwadhaarLesson(lessonId)
       .then((result) => !cancelled && setLesson(result))
-      .catch(() => !cancelled && setError(true));
+      .catch(() => {
+        if (cancelled) return;
+        setError(true);
+        onUnavailable?.();
+      });
     if (attemptId) {
       fetchSwadhaarAttempt(attemptId)
         .then((result) => !cancelled && setAttempt(result))

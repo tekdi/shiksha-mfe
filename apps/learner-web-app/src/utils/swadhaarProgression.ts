@@ -108,8 +108,33 @@ const idOf = (n: ProgressionItemRef | ProgressionSection) => (n.identifier || n.
  * Lock state of a course's sections and items. Sections must be in module ordering and their items in
  * lesson ordering (the order the LMS returns, sorted by `ordering`).
  */
+/* ─── Unavailable content ─────────────────────────────────────── */
+
+const SKIPPED_KEY = 'swadhaarSkippedUnavailable';
+
+const readSkipped = (): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(SKIPPED_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Content that is missing or cannot be loaded must not block the learner: it is remembered on this device
+ * and counts as done for the strict order, so the next lesson / module opens. Nothing is sent to the LMS.
+ */
+export const markItemSkipped = (id?: string) => {
+  if (!id || typeof window === 'undefined') return;
+  const list = readSkipped();
+  if (!list.includes(id)) window.localStorage.setItem(SKIPPED_KEY, JSON.stringify([...list, id]));
+};
+
 export const computeProgression = (sections: ProgressionSection[], statusList: ProgressStatusLike[] = []): Progression => {
   const statusMap = buildProgressStatusMap(statusList);
+  const skipped = new Set(readSkipped());
   const itemStatus = (item: ProgressionItemRef) => {
     const own = statusMap.get(idOf(item));
     if (own) return own;
@@ -140,7 +165,7 @@ export const computeProgression = (sections: ProgressionSection[], statusList: P
     let sectionAllDone = true;
     section.items.forEach((item) => {
       const id = idOf(item);
-      const done = isStatusDone(itemStatus(item));
+      const done = isStatusDone(itemStatus(item)) || skipped.has(id);
       itemDone.set(id, done);
       // A done item stays open; otherwise it opens only after every earlier item is done
       itemUnlocked.set(id, done || allEarlierDone);
