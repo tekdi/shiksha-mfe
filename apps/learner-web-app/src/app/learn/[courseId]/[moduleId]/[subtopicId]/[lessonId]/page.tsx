@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Box, Typography, CircularProgress, IconButton, Button, LinearProgress, Badge, useMediaQuery } from '@mui/material';
+import { Box, Typography, CircularProgress, IconButton, Button, LinearProgress, Badge, Tooltip, useMediaQuery } from '@mui/material';
 import { useRouter, useParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -10,7 +10,7 @@ import SwadhaarBottomNav from '@learner/components/Swadhaar/SwadhaarBottomNav';
 import { SwadhaarContentPlayer } from '@learner/components/Swadhaar/Player/SwadhaarContentPlayer';
 import SwadhaarQuizFailModal from '@learner/components/Swadhaar/Player/SwadhaarQuizFailModal';
 import SwadhaarLockedNotice from '@learner/components/Swadhaar/Player/SwadhaarLockedNotice';
-import { computeProgressionFromFlatLessons } from '@learner/utils/swadhaarProgression';
+import { computeProgressionFromFlatLessons, markItemSkipped } from '@learner/utils/swadhaarProgression';
 
 import CheckIcon from '@mui/icons-material/Check';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
@@ -237,7 +237,14 @@ export default function LessonViewerPage() {
   }, [loadData, currentLesson?.identifier]);
 
   // Strict course order (shared rule): a lesson opens only when every lesson before it is done
-  const progression = useMemo(() => computeProgressionFromFlatLessons(allLessons, statusData), [allLessons, statusData]);
+  // Lessons whose content is missing / failed to load count as done (kept on this device) so the learner is never stuck
+  const [skipTick, setSkipTick] = useState(0);
+  const handleUnavailable = useCallback((id?: string) => {
+    markItemSkipped(id);
+    setSkipTick((n) => n + 1);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const progression = useMemo(() => computeProgressionFromFlatLessons(allLessons, statusData), [allLessons, statusData, skipTick]);
   const progressReady = statusData.length > 0;
   const currentIsDone = lessonCompleted || (!!currentLesson && progression.isItemDone(currentLesson.identifier));
   // Opened by URL / deep link while locked: the player is not shown and no attempt is started
@@ -406,6 +413,10 @@ export default function LessonViewerPage() {
                   description: moduleDescription.trim(),
                 };
               }
+              // A description that only repeats the title adds a second identical title
+              if (activeOverview && [activeOverview.title, currentLesson.name].some((n: string) => (n || '').trim().toLowerCase() === activeOverview!.description.toLowerCase())) {
+                activeOverview = null;
+              }
 
               const isTextOrQuiz =
                 currentLesson?.mimeType === 'application/vnd.ekstep.html-archive' ||
@@ -488,6 +499,7 @@ export default function LessonViewerPage() {
                           onProgress={handleProgress} onComplete={handleComplete}
                           onQuizFail={() => setQuizFailOpen(true)}
                           onAllowFullscreen={setAllowFullscreen}
+                          onUnavailable={() => handleUnavailable(currentLesson.identifier)}
                         />
                       </Box>
                     </Box>
@@ -501,7 +513,7 @@ export default function LessonViewerPage() {
 
           <Box sx={{ position: 'fixed', bottom: 65, left: 0, right: 0, bgcolor: '#fff', borderTop: '1px solid #F3F4F6', px: 2, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 }}>
             <Button variant="outlined" onClick={() => prevLesson ? router.push(`/learn/${courseId}/${prevLesson.parentModuleId}/${prevLesson.parentSubtopicId}/${prevLesson.identifier}`) : router.push(`/learn/${courseId}/${moduleId}/${subtopicId}`)} sx={{ borderRadius: '10px', borderColor: PRIMARY, color: PRIMARY, fontWeight: 700, textTransform: 'none', px: 2, minWidth: '100px', flexShrink: 0 }}>{t('LEARNER_APP.LEARN.PREVIOUS')}</Button>
-            <Typography sx={{ fontWeight: 700, fontSize: 12, color: DARK_NAV, textAlign: 'center', flex: 1, px: 1, fontFamily: 'Inter', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentLesson?.name}</Typography>
+            <Tooltip title={currentLesson?.name || ''} arrow placement="top" enterTouchDelay={0} leaveTouchDelay={3000}><Typography sx={{ fontWeight: 700, fontSize: 12, color: DARK_NAV, textAlign: 'center', flex: 1, px: 1, fontFamily: 'Inter', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentLesson?.name}</Typography></Tooltip>
             <Button variant="contained" disabled={!currentIsDone} onClick={() => nextLesson ? router.push(`/learn/${courseId}/${nextLesson.parentModuleId}/${nextLesson.parentSubtopicId}/${nextLesson.identifier}`) : router.push(`/learn/${courseId}/${moduleId}?view=module_completion`)} sx={{ borderRadius: '10px', bgcolor: PRIMARY, color: '#fff', fontWeight: 700, textTransform: 'none', px: 2, minWidth: '100px', flexShrink: 0, boxShadow: 'none', '&:hover': { bgcolor: '#D1752D' }, '&.Mui-disabled': { bgcolor: '#E5E7EB', color: '#9CA3AF' } }}>{t('LEARNER_APP.LEARN.NEXT')}</Button>
           </Box>
           <SwadhaarBottomNav />

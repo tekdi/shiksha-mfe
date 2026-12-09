@@ -63,6 +63,8 @@ export interface SwadhaarContentPlayerProps {
   onComplete: (score?: number) => void;
   onQuizFail?: () => void;
   onAllowFullscreen?: (allow: boolean) => void;
+  /** The content cannot be shown (missing, failed to load or empty) so the learner can move on */
+  onUnavailable?: () => void;
 }
 
 type BlobType = "video" | "image" | "questionset" | "text" | "sunbird";
@@ -91,7 +93,7 @@ async function fetchContentDetails(identifier: string): Promise<Record<string, a
 
 export const SwadhaarContentPlayer: React.FC<SwadhaarContentPlayerProps> = ({
   identifier, courseId, unitId, mimeType, contentType, format, lmsLessonId, attemptId, contentUrl: propContentUrl, posterImage: propPosterImage,
-  name, description, body: propBody, subheading, topicTitle, children, attempts, initialProgress, isCompleted, onProgress, onComplete, onQuizFail, onAllowFullscreen
+  name, description, body: propBody, subheading, topicTitle, children, attempts, initialProgress, isCompleted, onProgress, onComplete, onQuizFail, onAllowFullscreen, onUnavailable
 }) => {
   const blobType = resolveBlobType(mimeType, contentType);
   const needsUrl = blobType === "video" || blobType === "image";
@@ -189,6 +191,7 @@ export const SwadhaarContentPlayer: React.FC<SwadhaarContentPlayerProps> = ({
           finalQuestions = [...fullQuestions, ...detailed];
         }
         setQuestionItems(finalQuestions);
+        if (finalQuestions.length === 0) onUnavailable?.();
 
         if (onAllowFullscreen) {
           const isSubj = finalQuestions.length > 0 && finalQuestions.every((q: any) => !q.options || q.options.length === 0);
@@ -206,6 +209,7 @@ export const SwadhaarContentPlayer: React.FC<SwadhaarContentPlayerProps> = ({
       }
     } catch (err) {
         console.error("Failed to load questionset", err);
+        onUnavailable?.();
       } finally {
         setLoading(false);
       }
@@ -349,7 +353,7 @@ export const SwadhaarContentPlayer: React.FC<SwadhaarContentPlayerProps> = ({
   }, [courseId, identifier, localAttempts, onComplete, onQuizFail, questionItems.length]);
 
   if (format) {
-    return <LmsLessonBlob lessonId={lmsLessonId || identifier} courseId={courseId} moduleId={unitId} attemptId={attemptId} name={name} completed={isCompleted} onProgress={onProgress} onComplete={onComplete} />;
+    return <LmsLessonBlob lessonId={lmsLessonId || identifier} courseId={courseId} moduleId={unitId} attemptId={attemptId} name={name} completed={isCompleted} onProgress={onProgress} onComplete={onComplete} onUnavailable={onUnavailable} />;
   }
 
   if (loading) {
@@ -370,7 +374,7 @@ export const SwadhaarContentPlayer: React.FC<SwadhaarContentPlayerProps> = ({
       if (!contentUrl) {
         return <SunbirdPlayer identifier={identifier} courseId={courseId} unitId={unitId} isEmbedded={true} userIdLocalstorageName="userId" mode={isReviewMode ? "review" : "play"} />;
       }
-      return <VideoBlob name={name} contentUrl={contentUrl} mimeType={mimeType} posterImage={posterImage || undefined} initialProgress={initialProgress} isCompleted={isCompleted} onProgress={onProgress} onComplete={onComplete} />;
+      return <VideoBlob name={name} contentUrl={contentUrl} mimeType={mimeType} posterImage={posterImage || undefined} initialProgress={initialProgress} isCompleted={isCompleted} onProgress={onProgress} onComplete={onComplete} onLoadError={onUnavailable} />;
     case "image":
       if (!contentUrl) return <SunbirdPlayer identifier={identifier} courseId={courseId} unitId={unitId} isEmbedded={true} userIdLocalstorageName="userId" mode={isReviewMode ? "review" : "play"} />;
       return <ImageBlob name={name} contentUrl={contentUrl} description={description} onComplete={onComplete} />;

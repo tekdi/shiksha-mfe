@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Box, Typography, CircularProgress, Button, Collapse, Divider, IconButton } from '@mui/material';
+import { Box, Typography, CircularProgress, Button, Collapse, Divider, IconButton, Tooltip } from '@mui/material';
 import { useRouter } from 'next/navigation';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import RadioButtonUncheckedRoundedIcon from '@mui/icons-material/RadioButtonUncheckedRounded';
@@ -23,7 +23,7 @@ import SwadhaarDesktopEditProfileModal from './SwadhaarDesktopEditProfileModal';
 import SwadhaarQuizFailModal from '@learner/components/Swadhaar/Player/SwadhaarQuizFailModal';
 import SwadhaarLockedNotice from '@learner/components/Swadhaar/Player/SwadhaarLockedNotice';
 import { SwadhaarBlockTypeLabel } from '@learner/components/Swadhaar/SwadhaarBlockTypeIcon';
-import { computeProgressionFromFlatLessons } from '@learner/utils/swadhaarProgression';
+import { computeProgressionFromFlatLessons, markItemSkipped } from '@learner/utils/swadhaarProgression';
 import ConfirmationModal from '@learner/components/ConfirmationModal/ConfirmationModal';
 import { getUnreadCount } from '@learner/utils/alertsStore';
 import { useTenant } from '@learner/context/TenantContext';
@@ -354,7 +354,14 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
   }, [currentLesson, completionCache]);
 
   // Strict course order (shared rule): a lesson opens only when every lesson before it is done
-  const progression = useMemo(() => computeProgressionFromFlatLessons(allLessons, statusData), [allLessons, statusData]);
+  // Lessons whose content is missing / failed to load count as done (kept on this device) so the learner is never stuck
+  const [skipTick, setSkipTick] = useState(0);
+  const handleUnavailable = useCallback((id?: string) => {
+    markItemSkipped(id);
+    setSkipTick((n) => n + 1);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const progression = useMemo(() => computeProgressionFromFlatLessons(allLessons, statusData), [allLessons, statusData, skipTick]);
   const progressReady = statusData.length > 0;
   const currentIsDone = !!currentLesson && progression.isItemDone(currentLesson.identifier);
   // Opened by URL / deep link while locked: the player is not shown and no attempt is started
@@ -898,7 +905,9 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                   let activeOverview: { title: string; description: string } | null = null;
                   for (let i = path.length - 2; i >= 0; i--) {
                     const ancestor = path[i];
-                    if (isMeaningful(ancestor.description)) {
+                    // A description that only repeats the section / lesson title adds a second identical title
+                    const repeatsTitle = [ancestor.name, currentLesson.name].some((n: string) => (n || '').trim().toLowerCase() === ancestor.description.trim().toLowerCase());
+                    if (isMeaningful(ancestor.description) && !repeatsTitle) {
                       const getFirstLeafId = (n: any): string | null => {
                         if (!n.children || n.children.length === 0) return n.identifier || n.id;
                         return getFirstLeafId(n.children[0]);
@@ -999,6 +1008,7 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
                             onComplete={handleComplete}
                             onQuizFail={() => setQuizFailOpen(true)}
                             onAllowFullscreen={setAllowFullscreen}
+                            onUnavailable={() => handleUnavailable(currentLesson.identifier)}
                           />
                           )}
                         </Box>
@@ -1010,7 +1020,9 @@ const SwadhaarDesktopLessonPlayer: React.FC<SwadhaarDesktopLessonPlayerProps> = 
 
               <Box sx={{ bgcolor: '#fff', borderTop: '1px solid #F3F4F6', px: 4, py: 1.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, flexShrink: 0 }}>
                 <Button variant="outlined" onClick={() => prevLesson ? goTo(prevLesson) : router.push('/swadhaar-home')} sx={{ borderColor: PRIMARY, color: PRIMARY, borderRadius: '10px', fontWeight: 600, textTransform: 'none', fontSize: 15, px: 3, minWidth: 110, fontFamily: 'Open sans' }}>{t('LEARNER_APP.LEARN.PREVIOUS')}</Button>
-                <Typography sx={{ fontFamily: 'Open sans', fontWeight: 600, fontSize: 13, color: "#1A1A1A", px: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280, textAlign: 'center' }}>{currentLesson?.name || ''}</Typography>
+                <Tooltip title={currentLesson?.name || ''} arrow placement="top">
+                  <Typography sx={{ fontFamily: 'Open sans', fontWeight: 600, fontSize: 13, color: "#1A1A1A", px: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280, textAlign: 'center', cursor: 'default' }}>{currentLesson?.name || ''}</Typography>
+                </Tooltip>
                 <Button
                   variant="contained"
                   disabled={!currentIsDone}
