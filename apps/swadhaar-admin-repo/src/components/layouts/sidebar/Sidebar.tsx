@@ -252,7 +252,8 @@ const isLearningPath = (path: string) =>
   path.startsWith('/content') || path.startsWith('/course') || path.startsWith('/learning-paths');
 /** Administration: Org Management and Branch Management (the portal is admin-only). */
 const isAdministrationPath = (path: string) =>
-path.startsWith('/org-management') || path.startsWith('/branch-management') || path.startsWith('/role-management') || path.startsWith('/support-sessions');
+path.startsWith('/org-management') || path.startsWith('/branch-management') || path.startsWith('/role-management') ;
+// || path.startsWith('/support-sessions');
 
 const isPeoplePath = (path: string) =>
   path.startsWith('/user') ||
@@ -270,7 +271,7 @@ const getActiveStates = (path: string) => ({
     orgManagement: path.startsWith('/org-management'),
   branchManagement: path.startsWith('/branch-management'),
   roleManagement: path.startsWith('/role-management'),
-   supportSessions: path.startsWith('/support-sessions'),
+  //  supportSessions: path.startsWith('/support-sessions'),
 });
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -417,13 +418,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 active={active.roleManagement}
                 onClick={onSidebarClose}
               />
-                <SubMenuLink
+                {/* <SubMenuLink
                 href="/support-sessions"
                 label={t('SIDEBAR.SUPPORT_SESSIONS')}
                 icon={<SupportAgentOutlinedIcon fontSize="small" />}
                 active={active.supportSessions}
                 onClick={onSidebarClose}
-              />
+              /> */}
             </List>
           </Collapse>
         </Box>
