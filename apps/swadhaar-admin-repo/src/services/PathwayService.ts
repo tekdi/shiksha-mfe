@@ -1,7 +1,7 @@
 import { API_ENDPOINTS } from '@/utils/API/APIEndpoints';
 import { get, post, patch, deleteApi } from './RestClient';
 import { getServiceHeaders } from '@/utils/API/serviceHeaders';
-import { getCourseList } from './CourseService';
+import { getCourseList, getCourseTranslations } from './CourseService';
 import { getCohortLearnerIds } from './CohortService';
 export interface PathwayItem {
   id: string;
@@ -135,6 +135,132 @@ export const enrolLearnerInCourses = async (learnerId: string, courseIds: string
 export const getPathwayCourseIds = async (pathwayId: string): Promise<string[]> => {
   const { content } = await getCourseList({ limit: 100 });
   return content.filter((course) => course.params?.pathwayId === pathwayId).map((course) => course.identifier);
+};
+
+/**
+ * The ids of every language version (Hindi, Marathi ...) of the given courses, the courses themselves included.
+ * For enrolling, only PUBLISHED versions are added (an unpublished copy still holds the original's text and is
+ * enrolled when it is published, see syncLanguageVersions); withdrawing passes publishedOnly = false.
+ * A course with no versions, or one whose versions cannot be read, stays as it is.
+ */
+export const withLanguageVersions = async (courseIds: string[], publishedOnly = true): Promise<string[]> => {
+  const all = new Set(courseIds);
+  await Promise.all(
+    courseIds.map(async (id) => {
+      try {
+        (await getCourseTranslations(id)).forEach((v) => {
+          if (v.courseId && (!publishedOnly || v.status === 'published')) all.add(v.courseId);
+        });
+      } catch {
+        /* no versions to add */
+      }
+    })
+  );
+  return Array.from(all);
+};
+
+/**
+ * The courses that count as steps of a path: one per translation group. The Hindi and Marathi versions carry the
+ * path's params (so the learner app lists them in the path) but are not extra steps. The original course is kept,
+ * else the first version found.
+ */
+export const pathStepCourses = <T extends { identifier: string; [key: string]: any }>(courses: T[]): T[] => {
+  const keep = new Map<string, T>();
+  courses.forEach((c) => {
+    const group = c.translationGroupId as string | undefined;
+    if (!group) return;
+    const current = keep.get(group);
+    if (!current || (current.sourceCourseId && !c.sourceCourseId)) keep.set(group, c);
+  });
+  return courses.filter((c) => !c.translationGroupId || keep.get(c.translationGroupId as string) === c);
+};
+
+/** The path and group settings a language version takes over from its original course */
+const VERSION_PARAM_KEYS = ['pathwayId', 'pathwayStep', 'pathwayName', 'certificateTemplateId', 'cohortId'];
+
+const hasPathOrEnrolment = (params: Record<string, any>): boolean =>
+  Boolean(params.pathwayId || params.cohortId || params.enrolledCohortIds?.length || params.enrolledUserIds?.length);
+
+const unionOf = (lists: Array<string[] | undefined>): string[] =>
+  Array.from(new Set(lists.flatMap((l) => l || []).filter(Boolean)));
+
+/**
+ * Keeps a course's language versions (Hindi, Marathi ...) in step with it:
+ *  1. each version takes over the path (pathwayId, step, name, certificate template) and the group of the original,
+ *     and all versions share the same enrolled groups and users, so the learner app lists them like the original;
+ *  2. every learner enrolled in one version is enrolled in the other versions that are PUBLISHED, so the language
+ *     picker offers it. An unpublished version is not enrolled until it is published (call this again then).
+ * `sourceCourseId` names the course whose settings the others copy, even when it has none (the learning path builder
+ * passes the step course, so a course taken out of the path takes its versions out too). Without it the original
+ * course is used when it has a path or group, and nothing is copied otherwise.
+ * Learners withdrawn from a course are not enrolled again (only active enrollments are read). Returns the counts.
+ */
+export const syncLanguageVersions = async (
+  courseId: string,
+  sourceCourseId?: string
+): Promise<{ enrolled: number; failed: number }> => {
+  const versions = await getCourseTranslations(courseId);
+  if (versions.length < 2) return { enrolled: 0, failed: 0 };
+  const headers = getServiceHeaders();
+  const details = await Promise.all(
+    versions.map(async (v) => {
+      const current = await get(`${API_ENDPOINTS.lmsCourses}/${v.courseId}`, headers);
+      return { version: v, params: (current?.data?.result?.params || {}) as Record<string, any> };
+    })
+  );
+  const base = sourceCourseId
+    ? details.find((d) => d.version.courseId === sourceCourseId)
+    : details.find((d) => !d.version.sourceCourseId && hasPathOrEnrolment(d.params));
+  const enrolledCohortIds = unionOf(details.map((d) => d.params.enrolledCohortIds));
+  const enrolledUserIds = unionOf(details.map((d) => d.params.enrolledUserIds));
+
+  if (base) {
+    await Promise.all(
+      details
+        .filter((d) => d.version.courseId !== base.version.courseId)
+        .map((d) =>
+          withCourseLock(d.version.courseId, async () => {
+            const courseUrl = `${API_ENDPOINTS.lmsCourses}/${d.version.courseId}`;
+            const current = await get(courseUrl, headers);
+            const params: Record<string, any> = { ...(current?.data?.result?.params || {}) };
+            VERSION_PARAM_KEYS.forEach((key) => {
+              if (base.params[key] === undefined || base.params[key] === null) delete params[key];
+              else params[key] = base.params[key];
+            });
+            params.enrolledCohortIds = enrolledCohortIds;
+            params.enrolledUserIds = enrolledUserIds;
+            await patch(courseUrl, { params, ...statusOf(current) }, headers);
+          })
+        )
+    );
+  }
+
+  // Enrolments: everyone enrolled in any version gets the published versions too
+  const learnersByVersion = await Promise.all(versions.map((v) => getCourseLearnerIds(v.courseId)));
+  const everyone = new Set(learnersByVersion.flat());
+  const missingByLearner = new Map<string, string[]>();
+  versions.forEach((v, index) => {
+    if (v.status !== 'published') return;
+    const have = new Set(learnersByVersion[index]);
+    everyone.forEach((learnerId) => {
+      if (!have.has(learnerId)) missingByLearner.set(learnerId, [...(missingByLearner.get(learnerId) || []), v.courseId]);
+    });
+  });
+  let enrolled = 0;
+  let failed = 0;
+  const queue = Array.from(missingByLearner.entries());
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      try {
+        await enrolLearnerInCourses(next[0], next[1]);
+        enrolled += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(5, queue.length) }, worker));
+  return { enrolled, failed };
 };
 
 /**
@@ -428,7 +554,10 @@ interface PathCourse {
 const coursesForPathOrCourse = async (id: string): Promise<PathCourse[]> => {
   const { content } = await getCourseList({ limit: 100 });
   const inPath = content.filter((c) => c.params?.pathwayId === id);
-  return inPath.length ? inPath : content.filter((c) => c.identifier === id);
+ if (inPath.length) return inPath;
+  // A single course: its language versions go with it
+  const ids = new Set(await withLanguageVersions([id], false));
+  return content.filter((c) => ids.has(c.identifier));
 };
 
 /** Rewrites one course's params (read first, since PATCH replaces params as a whole) */

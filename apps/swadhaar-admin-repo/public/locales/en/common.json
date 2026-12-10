@@ -1176,7 +1176,8 @@
       "LINKED": "{{language}} course linked.",
       "LINK_FAILED": "Could not link the course. {{reason}}",
       "NO_COURSES": "No courses found",
-      "PICK_COURSE": "Search for a course"
+      "PICK_COURSE": "Search for a course",
+      "SYNC_PARTIAL": "Course published, but its learners could not all be enrolled in the language versions. Publish again to retry."
     },
     "PREVIEW": {
       "HEADING": "Course preview",

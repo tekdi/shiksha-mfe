@@ -14,6 +14,7 @@ import {
 import {
   getPathwayList,
   getPathwayCourseIds,
+  withLanguageVersions,
   assignCohortToCourses,
   enrolLearnerInCohortCourses,
   PathwayItem,
@@ -71,7 +72,7 @@ export const AssignPathwayToGroupModal: React.FC<AssignPathwayToGroupModalProps>
     setError('');
     const pathwayName = pathways.find((p) => p.id === selectedId)?.name || 'learning path';
     try {
-      const courseIds = await getPathwayCourseIds(selectedId);
+      const courseIds = await withLanguageVersions(await getPathwayCourseIds(selectedId));
       if (courseIds.length === 0) {
         throw new Error('This learning path has no courses yet. Add courses before assigning it to a group.');
       }
