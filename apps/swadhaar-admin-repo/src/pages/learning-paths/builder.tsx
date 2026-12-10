@@ -26,6 +26,9 @@ import {
   getPathwayEnrolled,
   getEnrolleesOfCourses,
   enrolLearnerInCourses,
+    withLanguageVersions,
+  syncLanguageVersions,
+  pathStepCourses,
   addPathwayCohorts,
   addPathwayUsers,
 } from '@/services/PathwayService';
@@ -196,7 +199,8 @@ export default function LearningPathBuilderPage() {
         // A course belongs to a path through its params.pathwayId
                // ...and its saved position is params.pathwayStep: show the courses in that order (those without one last)
         const stepOf = (c: any) => Number(c.params?.pathwayStep) || Number.MAX_SAFE_INTEGER;
-        const linked = courses.filter((c) => c.params?.pathwayId === pathwayId).sort((a, b) => stepOf(a) - stepOf(b));
+        // (a course's Hindi and Marathi versions carry the path's params too but are not extra steps)
+        const linked = pathStepCourses(courses.filter((c) => c.params?.pathwayId === pathwayId)).sort((a, b) => stepOf(a) - stepOf(b));
         linkedCourseIds.current = linked.map((c) => c.identifier);
         const savedTemplateId = linked.find((c) => c.params?.certificateTemplateId)?.params?.certificateTemplateId;
         if (savedTemplateId) setCertificateTemplate(savedTemplateId);
@@ -400,20 +404,25 @@ export default function LearningPathBuilderPage() {
         ),
         ...removed.map((id) => setCoursePathway(id, null)),
       ]);
+        // The language versions of every course follow it: into the path with the same step, or out of it
+      const removedVersions = (await withLanguageVersions(removed, false)).filter((id) => !removed.includes(id));
+      await Promise.all(removedVersions.map((id) => setCoursePathway(id, null)));
         if (addedCourseIds.length > 0 && (enrollees.groupIds.length > 0 || enrollees.userIds.length > 0)) {
-        const groupLearners = await Promise.all(enrollees.groupIds.map((id) => getCohortLearnerIds(id)));
+       // The new courses' language versions are enrolled too
+        const addedWithVersions = await withLanguageVersions(addedCourseIds);
+          const groupLearners = await Promise.all(enrollees.groupIds.map((id) => getCohortLearnerIds(id)));
         const learnerIds = Array.from(new Set([...groupLearners.flat(), ...enrollees.userIds]));
         let failed = 0;
         await runWithConcurrency(learnerIds, 5, (learnerId) =>
-          enrolLearnerInCourses(learnerId, addedCourseIds).then(
+           enrolLearnerInCourses(learnerId, addedWithVersions).then(
             () => undefined,
             () => {
               failed += 1;
             }
           )
         );
-        if (enrollees.groupIds.length > 0) await addPathwayCohorts(addedCourseIds, enrollees.groupIds);
-        if (enrollees.userIds.length > 0) await addPathwayUsers(addedCourseIds, enrollees.userIds);
+       if (enrollees.groupIds.length > 0) await addPathwayCohorts(addedWithVersions, enrollees.groupIds);
+        if (enrollees.userIds.length > 0) await addPathwayUsers(addedWithVersions, enrollees.userIds);
         if (failed > 0) {
           throw new Error(`The path was saved, but ${failed} of ${learnerIds.length} learner(s) could not be enrolled in the new courses. Use Enrol to retry.`);
         }

@@ -10,7 +10,7 @@ import nextI18NextConfig from '../../../next-i18next.config.js';
 import SwadhaarDataTable, { ColumnDef } from '@/components/common/SwadhaarDataTable';
 import CommonButton from '@/components/common/CommonButton';
 import PageHeader from '@/components/common/PageHeader';
-import { getPathwayList } from '@/services/PathwayService';
+import { getPathwayList, pathStepCourses } from '@/services/PathwayService';
 import { getCourseList } from '@/services/CourseService';
 import EnrolLearningPathModal from '@/components/common/EnrolLearningPathModal';
 import { BRAND, NEUTRAL } from '@/styles/customTheme';
@@ -72,10 +72,12 @@ export default function LearningPathsListPage() {
       const courseCounts = new Map<string, number>();
       const cohortIds = new Map<string, Set<string>>();
       const userIds = new Map<string, Set<string>>();
+       const stepIds = new Set(pathStepCourses(courses).map((c) => c.identifier));
       courses.forEach((course) => {
         const pathwayId = course.params?.pathwayId;
         if (!pathwayId) return;
-        courseCounts.set(pathwayId, (courseCounts.get(pathwayId) || 0) + 1);
+        // Language versions of a course are not extra steps of the path
+        if (stepIds.has(course.identifier)) courseCounts.set(pathwayId, (courseCounts.get(pathwayId) || 0) + 1);
         const enrolled = cohortIds.get(pathwayId) || new Set<string>();
         (course.params?.enrolledCohortIds || []).forEach((id: string) => enrolled.add(id));
         cohortIds.set(pathwayId, enrolled);

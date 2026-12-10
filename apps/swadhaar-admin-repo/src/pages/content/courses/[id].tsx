@@ -60,7 +60,7 @@ import {
   setCourseItem,
 } from '@/utils/courseLevelItems';
 import CourseVersionsCard from '@/components/content/CourseVersionsCard';
-import { getCoursePathway } from '@/services/PathwayService';
+import { getCoursePathway, syncLanguageVersions } from '@/services/PathwayService';
 import LifecycleChip from '@/components/common/LifecycleChip';
 import ContentPreviewModal, { PreviewContentData } from '@/components/common/ContentPreviewModal';
 import CommonButton from '@/components/common/CommonButton';
@@ -427,6 +427,11 @@ export default function CourseDetailsPage() {
     try {
       // Call API: PATCH or PUT /lms-service/v1/courses/{courseId} with { status }
       await updateCourseStatus(courseId, status);
+        // A published language version: its path, group and learners come from the other versions of the course
+      let versionSync = { enrolled: 0, failed: 0 };
+      if (status === 'published') {
+        versionSync = await syncLanguageVersions(courseId).catch(() => ({ enrolled: 0, failed: -1 }));
+      }
       if (course) {
         setCourse({
           ...course,
@@ -437,6 +442,8 @@ export default function CourseDetailsPage() {
       setToastMessage(
         status === 'draft'
           ? 'Course saved as draft successfully!'
+             : versionSync.failed !== 0
+            ? (t('COURSES.VERSIONS.SYNC_PARTIAL') || 'Course published, but its learners could not all be enrolled in the language versions. Publish again to retry.')
           : (t('COURSES.DETAIL.PUBLISH_SUCCESS') || 'Course published successfully!')
       );
     } catch (err: any) {

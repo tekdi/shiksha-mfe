@@ -32,6 +32,7 @@ import {
   addPathwayUsers,
   enrolLearnerInCourses,
   getPathwayCourseIds,
+  withLanguageVersions,
   addPathwayCohorts,
   getPathwayEnrolled,
   removePathFromCohort,
@@ -104,7 +105,8 @@ const ENROL_CONCURRENCY = 5;
  * with POST /lms-service/v1/enrollments { learnerId, courseId: [ids] }.
  */
 const enrolGroups = async (pathwayId: string, groupIds: string[], courseIds?: string[]): Promise<void> => {
-  const courses = courseIds?.length ? courseIds : await getPathwayCourseIds(pathwayId);
+  // The path's courses with their Hindi and Marathi versions, so learners get the course in every language
+  const courses = await withLanguageVersions(courseIds?.length ? courseIds : await getPathwayCourseIds(pathwayId));
   if (courses.length === 0) {
     throw new Error('This learning path has no courses yet. Add courses before enrolling groups.');
   }
@@ -138,7 +140,8 @@ const enrolGroups = async (pathwayId: string, groupIds: string[], courseIds?: st
  * enrollment the courses never show for the user. Courses a user is already enrolled in are skipped by the LMS.
  */
 const enrolUsers = async (pathwayId: string, userIds: string[], courseIds?: string[]): Promise<void> => {
-  const courses = courseIds?.length ? courseIds : await getPathwayCourseIds(pathwayId);
+   // The path's courses with their Hindi and Marathi versions, so learners get the course in every language
+  const courses = await withLanguageVersions(courseIds?.length ? courseIds : await getPathwayCourseIds(pathwayId));
   if (courses.length === 0) {
     throw new Error('This learning path has no courses yet. Add courses before enrolling users.');
   }
