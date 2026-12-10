@@ -25,7 +25,7 @@ import CreateUserModal from '@/components/common/CreateUserModal';
 import SendNotificationDialog from '@/components/common/SendNotificationDialog';
 import { sendInAppNotification } from '@/services/NotificationService';
 // import SupportSignInDialog from '@/components/support/SupportSignInDialog';
-import { learnerAppUrl } from '@/services/SupportService';
+import { learnerAppUrl, startSupportSession, supportSignInLink } from '@/services/SupportService';
 import { readUserLocation, resolveLocationLabels, UserLocation } from '@/utils/userLocation';
 import { AddToGroupDialog, AddAsReviewerDialog, UserGroup } from '@/components/common/UserGroupDialogs';
 import {
@@ -514,6 +514,24 @@ export default function UserDetailsPage() {
 // Support sign-in: an admin signs in as this user (read only, logged). Not offered for admin accounts or for yourself;
   // the server checks the same rules and the support.access privilege.
   const [supportOpen, setSupportOpen] = useState(false);
+  // Dialog is commented out: start the support session directly (same flow/redirect as the dialog, default reason/ticket)
+  const handleDirectSupportSignIn = async () => {
+    if (!learnerAppUrl()) {
+      setFeedback({ open: true, message: t('SUPPORT.ERRORS.APP_URL_MISSING'), severity: 'error' });
+      return;
+    }
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    try {
+      const started = await startSupportSession(userId, 'Support sign-in as user', 'N/A');
+      if (tab) tab.location.href = supportSignInLink(started.code);
+      else window.open(supportSignInLink(started.code), '_blank');
+      setFeedback({ open: true, message: t('SUPPORT.MSG_STARTED', { name: parsedUser.fullName }), severity: 'success' });
+    } catch (err) {
+      tab?.close();
+      setFeedback({ open: true, message: t('SUPPORT.ERRORS.START_FAILED'), severity: 'error' });
+    }
+  };
   const canSupportSignIn =
     Boolean(userId) && userId !== (typeof window !== 'undefined' ? localStorage.getItem('userId') : '') && !/admin/i.test(parsedUser.role || '');
   // Task 30: sends the welcome email again; needs an email address on the account
@@ -748,7 +766,7 @@ export default function UserDetailsPage() {
                 variant="outlined"
                 size="small"
                 // onClick={() => setSupportOpen(true)}
-                onClick={() => window.open(learnerAppUrl() || '/', '_blank', 'noopener,noreferrer')}
+                onClick={handleDirectSupportSignIn}
                 sx={{
                   textTransform: 'none',
                   borderRadius: '8px',
