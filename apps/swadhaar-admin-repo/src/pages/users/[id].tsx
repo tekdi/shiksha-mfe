@@ -24,7 +24,8 @@ import { useGroupRoleLabels } from '@/hooks/useGroupRoleLabels';
 import CreateUserModal from '@/components/common/CreateUserModal';
 import SendNotificationDialog from '@/components/common/SendNotificationDialog';
 import { sendInAppNotification } from '@/services/NotificationService';
-import SupportSignInDialog from '@/components/support/SupportSignInDialog';
+// import SupportSignInDialog from '@/components/support/SupportSignInDialog';
+import { learnerAppUrl } from '@/services/SupportService';
 import { readUserLocation, resolveLocationLabels, UserLocation } from '@/utils/userLocation';
 import { AddToGroupDialog, AddAsReviewerDialog, UserGroup } from '@/components/common/UserGroupDialogs';
 import {
@@ -746,7 +747,8 @@ export default function UserDetailsPage() {
               <Button
                 variant="outlined"
                 size="small"
-                onClick={() => setSupportOpen(true)}
+                // onClick={() => setSupportOpen(true)}
+                onClick={() => window.open(learnerAppUrl() || '/', '_blank', 'noopener,noreferrer')}
                 sx={{
                   textTransform: 'none',
                   borderRadius: '8px',
@@ -1411,7 +1413,7 @@ export default function UserDetailsPage() {
           initialData={toEditInitialData(userId, parsedUser)}
         />
       )}
-      <SupportSignInDialog
+      {/*       <SupportSignInDialog
         open={supportOpen}
         userId={userId}
         userName={parsedUser.fullName}
@@ -1419,7 +1421,7 @@ export default function UserDetailsPage() {
         onStarted={() =>
           setFeedback({ open: true, message: t('SUPPORT.MSG_STARTED', { name: parsedUser.fullName }), severity: 'success' })
         }
-      />
+      /> */}
       <SendNotificationDialog
         open={isNotifyOpen}
         userName={parsedUser.fullName}
